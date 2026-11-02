@@ -133,9 +133,11 @@ cat >"$REPO/.agents/manifest.json" <<'JSON'
 JSON
 printf '# sample\n' >"$REPO/AGENTS.md"
 printf '# sample\n\n## Requirements\n\n## Setup\n\n## Commands\n' >"$REPO/README.md"
-# A repository with a CI workflow pins the baseline's Depot CLI, which apply.mjs --check holds it to.
+# A repository with a CI workflow pins the baseline's Depot CLI, and one fetching a sibling on Entire its
+# oras, both of which apply.mjs --check holds it to.
 DEPOT=$(jq -r .toolchain.depot "$ROOT/workspace/baseline.json")
-printf 'min_version = "2026.9.15"\n\n[tools]\ndepot = "%s"\n\n[tasks.ci]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n\n[tasks.deploy]\nrun = "true"\n' "$DEPOT" >"$REPO/mise.toml"
+ORAS=$(jq -r .toolchain.oras "$ROOT/workspace/baseline.json")
+printf 'min_version = "2026.9.15"\n\n[tools]\ndepot = "%s"\noras = "%s"\n\n[tasks.ci]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n\n[tasks.deploy]\nrun = "true"\n' "$DEPOT" "$ORAS" >"$REPO/mise.toml"
 printf 'toolchain.log\n.env.*\n' >"$REPO/.git/info/exclude"
 node "$ROOT/scripts/apply.mjs" "$REPO" >/dev/null 2>&1
 

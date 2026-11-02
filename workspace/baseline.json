@@ -9,7 +9,8 @@
     "node": "26.10.0",
     "npm": "11.21.0",
     "depot": "2.103.5",
-    "note": "Every repository's mise.toml sets this min_version and, where it runs Node, pins this Node and this npm, and where it has a CI workflow, this Depot CLI. One toolchain for all of them, because a gate builds its siblings on its own pins: a sibling proven on another Node is not the sibling that ships."
+    "oras": "1.3.6",
+    "note": "Every repository's mise.toml sets this min_version and, where it runs Node, pins this Node and this npm, where it has a CI workflow, this Depot CLI, and where that workflow publishes or fetches sibling bundles, this oras. One toolchain for all of them, because a gate builds its siblings on its own pins: a sibling proven on another Node is not the sibling that ships."
   },
   "public": [
     "ai",
@@ -36,6 +37,15 @@
     ],
     "githubWeb": "https://github.com/mountayaapp",
     "note": "Every Mountaya repository is an Entire-native repository in the mountaya project: its page is <web>/<repo> and a person clones it with `<clone>/<repo>`. The repositories in `github` are the open-source libraries that stay on GitHub, at https://github.com/mountayaapp/<repo>."
+  },
+  "siblings": {
+    "published": [
+      "ai",
+      "schemas",
+      "sdk-typescript"
+    ],
+    "registryVariable": "SIBLINGS_REGISTRY",
+    "note": "CI never clones a sibling from Entire: a Depot CI job's token reaches only the repository it runs for, and Entire answers git with no token at all. So the CI of each repository in `published`, those another repository lists in its `siblings`, publishes every pushed commit as a git bundle to Depot's registry, which every job of the organisation reaches with the token Depot CI injects. A repository reading one fetches the bundle of the commit its siblings.lock pins. The registry's address is the Depot CI variable `registryVariable`, `<org-id>.registry.depot.dev/siblings`, so no public file names the organisation."
   },
   "marketplaces": {
     "mountaya": {

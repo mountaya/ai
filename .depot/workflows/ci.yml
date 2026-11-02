@@ -2,6 +2,7 @@
 #
 # The gate, `mise run ci` (tests and the build), on Depot CI. Each job's result shows as a
 # check on the commit in Entire. Pre-commit runs `mise run ci:quick` where the commit is made.
+# Every pushed commit is published as a git bundle, which the repositories that read this one fetch.
 name: ci
 on:
   push:
@@ -24,5 +25,10 @@ jobs:
       - uses: jdx/mise-action@v2
         with:
           github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - name: This commit, as the bundle the repositories that read this one fetch
+        run: sh .agents/siblings publish
+        env:
+          DEPOT_TOKEN: ${{ secrets.DEPOT_TOKEN }}
+          SIBLINGS_REGISTRY: ${{ vars.SIBLINGS_REGISTRY }}
       - name: Gate
         run: mise run ci

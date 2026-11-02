@@ -25,7 +25,8 @@
 //   .githooks/              pre-commit (`ci:quick`), pre-push (warnings only) and their
 //                           installer, installed into the clone when it is not yet
 //   .depot/workflows/ci.yml the gate (`ci`) on Depot CI, for every push to Entire
-//   .agents/siblings        pins the siblings CI builds against (siblings.lock), and clones them
+//   .agents/siblings        pins the siblings CI builds against (siblings.lock) and fetches them
+//                           in CI, and publishes the bundles of a repository others read
 //
 // What it checks besides: that Entire records every agent (in a git work tree
 // only), and is absent from a standalone one, that no file links a repository on GitHub that lives on Entire, that every
@@ -523,8 +524,9 @@ function toolingBlock(repo, manifest, list) {
         ]
       : []),
     ...((manifest.siblings ?? []).length > 0
-      ? ["- CI builds against the sibling commits `siblings.lock` pins. `sh .agents/siblings pin` moves a pin, and only once that sibling is pushed."]
+      ? ["- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `sh .agents/siblings pin` moves a pin, and only once that sibling is pushed."]
       : []),
+    ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
     ...(gateTasks(repo).deploy
       ? ["- A push of `main` ships it from CI once the gate passes (`.depot/workflows/ship.yml`, which runs `mise run deploy`). Shipping is a person's: never run `mise run deploy`, `depot ci dispatch` or a re-run yourself."]
       : []),
@@ -673,8 +675,9 @@ function contributingBlock(repo, manifest, list) {
         ? "**CI runs on Depot.** Every push to Entire runs the gate, `mise run ci` (tests and the build), on Depot CI, and each job shows as a check on the commit in Entire. Run `depot login` once, and `depot ci run list` and `depot ci logs <run>` read its runs from your terminal; `depot ci run --workflow .depot/workflows/ci.yml` runs it on your uncommitted changes, without a push."
         : "**The gate runs where you work.** No CI runner can build this repository, so run `mise run ci` (tests and the build) before you push.",
       ...((manifest.siblings ?? []).length > 0
-        ? ["CI builds against the commits of the repositories beside this one that `siblings.lock` pins: after pushing a sibling, `sh .agents/siblings pin` moves its pin, and a pin may name an unreleased commit on any branch."]
+        ? ["CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push: after pushing a sibling, `sh .agents/siblings pin` moves its pin, and a pin may name an unreleased commit on any branch."]
         : []),
+      ...(publishesBundles(repo) ? ["Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step."] : []),
       ...(tasks.quick ? ["`pre-commit` runs `mise run ci:quick`: formatting and linting, and `git commit --no-verify` skips it."] : []),
       ...(tasks.deploy ? ["A push of `main` ships it once the gate passes, and a trail merged on entire.com ships the same way."] : []),
       ...((manifest.pushWarnings ?? []).length > 0
@@ -703,7 +706,7 @@ function contributingBlock(repo, manifest, list) {
     ...(shared ? [".cursor/mcp.json", ".codex/config.toml"] : []),
     ...(hooks ? [".githooks/"] : []),
     ...(tasks.ci && manifest.runner !== "none" ? [".depot/workflows/ci.yml"] : []),
-    ...((manifest.siblings ?? []).length > 0 ? [".agents/siblings"] : []),
+    ...((manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? [".agents/siblings"] : []),
     ".agents/setup",
   ].map((file) => `\`${file}\``);
   lines.push(
@@ -763,8 +766,10 @@ function agentsDirBlock(repo, manifest) {
           "| `manifest.json` | The only hand-written agent configuration: plugins, MCP servers, permissions, the siblings a clone needs, how CI runs (its gate and deploy are the `ci`, `ci:quick` and `deploy` tasks of `mise.toml`). `node ../ai/scripts/apply.mjs` renders the rest from it. |",
           "| `setup` | Sets a clone up to be worked in, asking before each step: `sh .agents/setup` (`--check` to report only). Rendered. |",
           ...((manifest.siblings ?? []).length > 0
-            ? ["| `siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`sh .agents/siblings pin`), and clones them in CI. Rendered. |"]
-            : []),
+            ? ["| `siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`sh .agents/siblings pin`), and fetches them in CI from the bundles each sibling's CI publishes. Rendered. |"]
+            : publishesBundles(repo)
+              ? ["| `siblings` | Publishes each pushed commit, in CI, as the bundle the repositories that read this one fetch. Rendered. |"]
+              : []),
         ]),
     ...(exists(path.join(repo, ".agents/rules"))
       ? ["| `rules/` | Rules that apply to some paths, each naming them in its `paths:` frontmatter. Linked into `.claude/rules`. |"]
@@ -915,9 +920,10 @@ function entire(repo, manifest) {
 // gate in every repository whatever it is written in.
 //
 // CI checks the repository out alone. The repositories its gate reads beside it (the
-// manifest's `siblings`) are cloned at the commits siblings.lock pins, which a person
+// manifest's `siblings`) are fetched at the commits siblings.lock pins, which a person
 // writes with `sh .agents/siblings pin`, so a run is reproducible and a revert restores
-// what it pinned.
+// what it pinned. A sibling on Entire arrives as the git bundle its own CI published
+// (baseline `siblings`), because a job's token reaches no other Entire repository.
 //
 // The hooks live in `.githooks/` and `.githooks/install` wires them into
 // `.git/hooks`. core.hooksPath is never set: Entire keeps its own hooks in
@@ -1022,9 +1028,19 @@ function prePushHook(manifest) {
   ].join("\n");
 }
 
-// The siblings CI clones from Entire need Entire's git helper and a read token of their
-// own: a job's token reaches only the repository it runs for.
+// The siblings on Entire, which CI never clones: a Depot CI job's token reaches only the
+// repository it runs for, and Entire answers git with no token at all. Each one's own CI
+// publishes every pushed commit as a git bundle to Depot's registry instead, which every
+// job of the organisation reaches with the token Depot CI injects (baseline `siblings`).
 const siblingsOnEntire = (manifest) => (manifest.siblings ?? []).filter((name) => !onGithub(name));
+// Whether this repository's CI publishes its bundles: another repository reads it.
+const publishesBundles = (repo) => baseline.siblings.published.includes(path.basename(repo));
+// What a step that reaches the bundles needs: the job's token, and where the bundles are.
+const bundleEnv = () => [
+  "        env:",
+  "          DEPOT_TOKEN: ${{ secrets.DEPOT_TOKEN }}",
+  `          ${baseline.siblings.registryVariable}: \${{ vars.${baseline.siblings.registryVariable} }}`,
+];
 
 // The mise step of every workflow. The action hands mise `github.token` unless told
 // otherwise, and on Depot CI that is Entire's job token: GitHub's API refuses it (401), so
@@ -1038,9 +1054,10 @@ const miseStep = [
 
 // .depot/workflows/ci.yml: the gate on every push. A repository that ships has its own
 // ship.yml, which calls this one first, so this one has no push trigger there.
-function ciWorkflow(manifest, tasks) {
+function ciWorkflow(repo, manifest, tasks) {
   const siblings = manifest.siblings ?? [];
   const entire = siblingsOnEntire(manifest);
+  const publishes = publishesBundles(repo);
   const secrets = manifest.ciSecrets ?? [];
   const setup = [...(manifest.setup ?? []), ...(manifest.ciSetup ?? [])];
   const secretEnv = secrets.map((name) => `          ${name}: \${{ secrets.${name} }}`);
@@ -1050,7 +1067,8 @@ function ciWorkflow(manifest, tasks) {
     "# The gate, `mise run ci` (tests and the build), on Depot CI. Each job's result shows as a",
     "# check on the commit in Entire. Pre-commit runs `mise run ci:quick` where the commit is made.",
     ...(tasks.deploy ? ["# .depot/workflows/ship.yml calls this before it ships, so it has no push trigger of its own."] : []),
-    ...(siblings.length > 0 ? ["# The repositories the gate reads beside this one are cloned at the commits siblings.lock pins."] : []),
+    ...(publishes ? ["# Every pushed commit is published as a git bundle, which the repositories that read this one fetch."] : []),
+    ...(siblings.length > 0 ? ["# The repositories the gate reads beside this one are fetched at the commits siblings.lock pins."] : []),
     "name: ci",
     "on:",
     ...(tasks.deploy ? [] : ["  push:", '    branches: ["**"]', "  workflow_dispatch: {}"]),
@@ -1069,22 +1087,10 @@ function ciWorkflow(manifest, tasks) {
     "        with:",
     "          fetch-depth: 0",
     ...miseStep,
-    ...(entire.length > 0
-      ? [
-          "      - name: Entire's git helper, which clones entire:// repositories",
-          "        run: |",
-          `          ${baseline.entire.install.script}`,
-          '          echo "$HOME/.local/bin" >> "$GITHUB_PATH"',
-        ]
-      : []),
+    // Before the gate, so a commit whose own gate fails can still be pinned and tried elsewhere.
+    ...(publishes ? ["      - name: This commit, as the bundle the repositories that read this one fetch", "        run: sh .agents/siblings publish", ...bundleEnv()] : []),
     ...(siblings.length > 0
-      ? [
-          "      - name: Siblings, at the commits siblings.lock pins",
-          "        run: sh .agents/siblings checkout",
-          ...(entire.length > 0
-            ? ["        env:", "          ENTIRE_SIBLINGS_TOKEN: ${{ secrets.ENTIRE_SIBLINGS_TOKEN }}", "          ENTIRE_GIT_BASE: ${{ vars.ENTIRE_GIT_BASE }}"]
-            : []),
-        ]
+      ? ["      - name: Siblings, at the commits siblings.lock pins", "        run: sh .agents/siblings checkout", ...(entire.length > 0 ? bundleEnv() : [])]
       : []),
     ...(setup.length > 0
       ? ["      - name: Setup", "        run: |", ...setup.map((command) => `          ${command}`), ...(secretEnv.length > 0 ? ["        env:", ...secretEnv] : [])]
@@ -1096,29 +1102,51 @@ function ciWorkflow(manifest, tasks) {
   ].join("\n");
 }
 
-// .agents/siblings: pins the siblings a gate reads, and clones them in CI.
-function siblingsScript(manifest) {
+// .agents/siblings: pins the siblings a gate reads and fetches them in CI, and publishes
+// this repository's bundles where another repository reads it.
+function siblingsScript(repo, manifest) {
   const siblings = manifest.siblings ?? [];
   const github = siblings.filter((name) => onGithub(name));
+  const reads = siblings.length > 0;
+  const bundled = siblingsOnEntire(manifest).length > 0;
+  const publishes = publishesBundles(repo);
+  const variable = baseline.siblings.registryVariable;
+  const usage = [...(reads ? ["pin [<repository>...]", "check", "checkout"] : []), ...(publishes ? ["publish"] : [])].join(" | ");
   return [
     "#!/bin/sh",
     `# ${GENERATED}`,
     "#",
-    "# The commits of the repositories this one's gate reads beside it, pinned in siblings.lock,",
-    "# so CI tests exactly what a person chose and a revert restores it.",
+    ...(reads
+      ? [
+          "# The commits of the repositories this one's gate reads beside it, pinned in siblings.lock,",
+          "# so CI tests exactly what a person chose and a revert restores it.",
+          "#",
+          "#   sh .agents/siblings pin [<repository>...]   pin each sibling, or those named, at its current commit",
+          "#   sh .agents/siblings check                   siblings.lock pins exactly the manifest's siblings",
+          "#   sh .agents/siblings checkout                in CI: fetch each sibling beside this one, at its pin",
+        ]
+      : ["# The bundles of this repository, which the repositories that read it fetch in CI.", "#"]),
+    ...(publishes ? ["#   sh .agents/siblings publish                 in CI: publish this commit for the repositories that read this one"] : []),
     "#",
-    "#   sh .agents/siblings pin [<repository>...]   pin each sibling, or those named, at its current commit",
-    "#   sh .agents/siblings check                   siblings.lock pins exactly the manifest's siblings",
-    "#   sh .agents/siblings checkout                in CI: clone each sibling beside this one, at its pin",
-    "#",
-    "# pin refuses a sibling with uncommitted or untracked files, and a commit no remote branch",
-    "# holds, because CI can only fetch what was pushed. A pin may name an unreleased commit on any",
-    "# branch: that is how unpublished work is tried here without a release.",
+    ...(reads
+      ? [
+          "# pin refuses a sibling with uncommitted or untracked files, and a commit no remote branch",
+          "# holds, because CI can only fetch what was pushed. A pin may name an unreleased commit on any",
+          "# branch: that is how unpublished work is tried here without a release.",
+          "#",
+        ]
+      : []),
+    "# CI never clones a repository on Entire: a Depot CI job's token reaches only the repository it",
+    "# runs for. The CI of a repository others read publishes every pushed commit as a git bundle to",
+    `# Depot's registry, at $${variable}, which every job of the organisation reaches with the token`,
+    "# Depot CI injects, and checkout fetches the bundle of the commit siblings.lock pins.",
+    ...(github.length > 0 ? ["# A sibling on GitHub is cloned from there."] : []),
     "set -eu",
-    ...toTopLevel("Not in a git work tree: .agents/siblings pins the siblings of a clone."),
-    `siblings=${sq(siblings.join(" "))}`,
-    `github=${sq(github.join(" "))}`,
-    "lock=siblings.lock",
+    ...toTopLevel(
+      reads ? "Not in a git work tree: .agents/siblings pins the siblings of a clone." : "Not in a git work tree: .agents/siblings publishes the bundles of a clone.",
+    ),
+    ...(reads ? [`siblings=${sq(siblings.join(" "))}`, `github=${sq(github.join(" "))}`, "lock=siblings.lock"] : []),
+    ...(publishes ? [`self=${sq(path.basename(repo))}`] : []),
     "",
     "die() {",
     "  printf '✗ %s\\n' \"$1\" >&2",
@@ -1126,76 +1154,149 @@ function siblingsScript(manifest) {
     "  exit 1",
     "}",
     "",
-    'pinned() { [ -f "$lock" ] && awk -v n="$1" \'$1 == n { print $2 }\' "$lock"; }',
-    "",
-    "check() {",
-    '  [ -f "$lock" ] || die "$lock is missing, so CI cannot know which sibling commits to test against." "sh .agents/siblings pin"',
-    "  for name in $siblings; do",
-    '    [ -n "$(pinned "$name")" ] || die "$lock pins no commit for $name." "sh .agents/siblings pin $name"',
-    "  done",
-    "  for name in $(awk '!/^#/ && NF { print $1 }' \"$lock\"); do",
-    '    case " $siblings " in *" $name "*) ;; *) die "$lock pins $name, which .agents/manifest.json does not list as a sibling." "sh .agents/siblings pin" ;; esac',
-    "  done",
-    "}",
-    "",
-    "pin() {",
-    '  for name in "$@"; do',
-    '    case " $siblings " in *" $name "*) ;; *) die "$name is not a sibling of this repository: $siblings" ;; esac',
-    "  done",
-    "  out=$(mktemp)",
-    "  {",
-    "    printf '# The sibling commits CI tests this repository against. Written by `sh .agents/siblings pin`.\\n'",
-    "    for name in $siblings; do",
-    '      if [ "$#" -eq 0 ] || case " $* " in *" $name "*) true ;; *) false ;; esac; then',
-    '        dir="../$name"',
-    '        [ -e "$dir/.git" ] || die "../$name is not checked out." "sh .agents/setup"',
-    '        [ -z "$(git -C "$dir" status --porcelain --untracked-files=normal)" ] || die "../$name has uncommitted or untracked files, which CI could never fetch." "Commit them on a branch and push it, then pin again."',
-    '        commit=$(git -C "$dir" rev-parse HEAD)',
-    '        [ -n "$(git -C "$dir" branch -r --contains "$commit" 2>/dev/null)" ] || die "../$name is at $commit, which no remote branch holds." "Push it (any branch will do), then pin again."',
-    "      else",
-    '        commit=$(pinned "$name")',
-    '        [ -n "$commit" ] || die "$lock pins no commit for $name yet." "sh .agents/siblings pin $name"',
-    "      fi",
-    "      printf '%s %s\\n' \"$name\" \"$commit\"",
-    "    done",
-    '  } >"$out" || { rm -f "$out"; exit 1; }',
-    '  mv "$out" "$lock"',
-    '  cat "$lock"',
-    "}",
-    "",
-    "url() {",
-    '  case " $github " in',
-    `    *" $1 "*) printf '%s/%s.git\\n' ${sq(baseline.forge.githubWeb)} "$1" ;;`,
-    "    *)",
-    '      [ -n "${ENTIRE_GIT_BASE:-}" ] || die "ENTIRE_GIT_BASE is not set: the entire:// address of the mountaya project, from \\`entire repo view\\`."',
-    "      printf '%s/%s\\n' \"$ENTIRE_GIT_BASE\" \"$1\"",
-    "      ;;",
-    "  esac",
-    "}",
-    "",
-    "checkout() {",
-    "  check",
-    "  # The job's own token reaches only this repository, and every Entire repository a public one can read when",
-    "  # it is public too. A token of their own, when CI holds one, reads private siblings as well.",
-    '  if [ -n "${ENTIRE_SIBLINGS_TOKEN:-}" ]; then ENTIRE_TOKEN=$ENTIRE_SIBLINGS_TOKEN; export ENTIRE_TOKEN; fi',
-    "  for name in $siblings; do",
-    '    [ ! -e "../$name" ] || die "../$name already exists, and checkout never overwrites one."',
-    '    case " $github " in *" $name "*) ;; *) command -v git-remote-entire >/dev/null 2>&1 || die "git-remote-entire is not installed, and $name lives on Entire." ' +
-      sq(baseline.entire.install.script) +
-      " ;; esac",
-    '    commit=$(pinned "$name")',
-    "    printf '%s at %s\\n' \"$name\" \"$commit\"",
-    '    git clone --quiet --no-checkout "$(url "$name")" "../$name"',
-    '    git -C "../$name" checkout --quiet --detach "$commit"',
-    "  done",
-    "}",
-    "",
+    ...(reads
+      ? [
+          'pinned() { [ -f "$lock" ] && awk -v n="$1" \'$1 == n { print $2 }\' "$lock"; }',
+          "",
+          "check() {",
+          '  [ -f "$lock" ] || die "$lock is missing, so CI cannot know which sibling commits to test against." "sh .agents/siblings pin"',
+          "  for name in $siblings; do",
+          '    [ -n "$(pinned "$name")" ] || die "$lock pins no commit for $name." "sh .agents/siblings pin $name"',
+          "  done",
+          "  for name in $(awk '!/^#/ && NF { print $1 }' \"$lock\"); do",
+          '    case " $siblings " in *" $name "*) ;; *) die "$lock pins $name, which .agents/manifest.json does not list as a sibling." "sh .agents/siblings pin" ;; esac',
+          "  done",
+          "}",
+          "",
+          "pin() {",
+          '  for name in "$@"; do',
+          '    case " $siblings " in *" $name "*) ;; *) die "$name is not a sibling of this repository: $siblings" ;; esac',
+          "  done",
+          "  out=$(mktemp)",
+          "  {",
+          "    printf '# The sibling commits CI tests this repository against. Written by `sh .agents/siblings pin`.\\n'",
+          "    for name in $siblings; do",
+          '      if [ "$#" -eq 0 ] || case " $* " in *" $name "*) true ;; *) false ;; esac; then',
+          '        dir="../$name"',
+          '        [ -e "$dir/.git" ] || die "../$name is not checked out." "sh .agents/setup"',
+          '        [ -z "$(git -C "$dir" status --porcelain --untracked-files=normal)" ] || die "../$name has uncommitted or untracked files, which CI could never fetch." "Commit them on a branch and push it, then pin again."',
+          '        commit=$(git -C "$dir" rev-parse HEAD)',
+          '        [ -n "$(git -C "$dir" branch -r --contains "$commit" 2>/dev/null)" ] || die "../$name is at $commit, which no remote branch holds." "Push it (any branch will do), then pin again."',
+          "      else",
+          '        commit=$(pinned "$name")',
+          '        [ -n "$commit" ] || die "$lock pins no commit for $name yet." "sh .agents/siblings pin $name"',
+          "      fi",
+          "      printf '%s %s\\n' \"$name\" \"$commit\"",
+          "    done",
+          '  } >"$out" || { rm -f "$out"; exit 1; }',
+          '  mv "$out" "$lock"',
+          '  cat "$lock"',
+          "}",
+          "",
+        ]
+      : []),
+    ...(bundled || publishes
+      ? [
+          "# The registry, logged in to once per job with the token Depot CI injects.",
+          "registry() {",
+          `  [ -n "\${${variable}:-}" ] || die "${variable} is not set: the Depot CI variable naming where the sibling bundles are." "depot ci vars add ${variable} --value '<org-id>.registry.depot.dev/siblings'"`,
+          '  [ -n "${DEPOT_TOKEN:-}" ] || die "DEPOT_TOKEN is not set: only a Depot CI job reaches the bundles, with the token it injects."',
+          '  command -v oras >/dev/null 2>&1 || die "oras is not on PATH. mise.toml pins it." "mise install"',
+          '  [ -z "${logged_in:-}" ] || return 0',
+          `  printf '%s' "$DEPOT_TOKEN" | oras login --username x-token --password-stdin "\${${variable}%%/*}" >/dev/null`,
+          "  logged_in=1",
+          "}",
+          "",
+        ]
+      : []),
+    ...(publishes
+      ? [
+          "# This commit as a bundle at a tag of its own, and at main too when it is main.",
+          "publish() {",
+          "  registry",
+          "  commit=$(git rev-parse HEAD)",
+          "  committed=$(git show -s --format=%ct HEAD)",
+          "  work=$(mktemp -d)",
+          "  # HEAD and every branch the checkout fetched, so a reader can tell whether a commit is on main.",
+          '  git bundle create --quiet "$work/$self.bundle" HEAD --remotes',
+          `  (cd "$work" && oras push --artifact-type application/vnd.mountaya.sibling.v1 --annotation "org.opencontainers.image.revision=$commit" --annotation "com.mountaya.sibling.committed=$committed" "$${variable}/$self:$commit" "$self.bundle:application/x-git-bundle" >/dev/null)`,
+          "  printf '%s at %s published\\n' \"$self\" \"$commit\"",
+          '  [ "$commit" = "$(git rev-parse -q --verify refs/remotes/origin/main || true)" ] || { rm -rf "$work"; return 0; }',
+          "  # main only moves forward: a run that lost the race to a newer push of main leaves main there.",
+          "  # History says which is newer where one descends from the other. Where main was rewritten, or",
+          "  # was pushed after this checkout, which therefore lacks it, the commit times do.",
+          `  current=$(oras manifest fetch "$${variable}/$self:main" 2>/dev/null || true)`,
+          "  at=$(printf '%s' \"$current\" | sed -n 's/.*\"org\\.opencontainers\\.image\\.revision\": *\"\\([0-9a-f]*\\)\".*/\\1/p')",
+          "  then_committed=$(printf '%s' \"$current\" | sed -n 's/.*\"com\\.mountaya\\.sibling\\.committed\": *\"\\([0-9]*\\)\".*/\\1/p')",
+          '  known=no',
+          '  [ -z "$at" ] || ! git cat-file -e "$at^{commit}" 2>/dev/null || known=yes',
+          '  if [ -z "$at" ]; then',
+          "    newer=yes",
+          '  elif [ "$known" = yes ] && git merge-base --is-ancestor "$at" "$commit"; then',
+          "    newer=yes",
+          '  elif [ "$known" = yes ] && git merge-base --is-ancestor "$commit" "$at"; then',
+          "    newer=no",
+          '  elif [ "$committed" -gt "${then_committed:-0}" ]; then',
+          "    newer=yes",
+          "  else",
+          "    newer=no",
+          "  fi",
+          '  if [ "$newer" = yes ]; then',
+          `    oras tag "$${variable}/$self:$commit" main >/dev/null`,
+          "    printf '%s main is %s\\n' \"$self\" \"$commit\"",
+          "  else",
+          "    printf '%s main stays at %s, newer than %s\\n' \"$self\" \"$at\" \"$commit\"",
+          "  fi",
+          '  rm -rf "$work"',
+          "}",
+          "",
+        ]
+      : []),
+    ...(reads && bundled
+      ? [
+          "# ../<name> at <commit>, from the bundle its own CI published, with origin/main where its main is now.",
+          "fetch_bundle() {",
+          "  registry",
+          "  work=$(mktemp -d)",
+          `  if ! out=$(oras pull --output "$work/at" "$${variable}/$1:$2" 2>&1); then`,
+          "    printf '%s\\n' \"$out\" >&2",
+          `    die "The registry holds no bundle of $1 at $2." "$1's CI publishes one for every pushed commit: wait for its run on $2 to pass its publish step, or re-run it."`,
+          "  fi",
+          `  if ! out=$(oras pull --output "$work/main" "$${variable}/$1:main" 2>&1); then`,
+          "    printf '%s\\n' \"$out\" >&2",
+          `    die "The registry holds no bundle of $1's main." "$1's CI publishes it on every push of main: re-run its last run on main."`,
+          "  fi",
+          '  git -c init.defaultBranch=main init --quiet "../$1"',
+          '  git -C "../$1" fetch --quiet "$work/at/$1.bundle" HEAD \'+refs/remotes/origin/*:refs/remotes/origin/*\'',
+          '  git -C "../$1" fetch --quiet "$work/main/$1.bundle" \'+refs/remotes/origin/main:refs/remotes/origin/main\'',
+          '  rm -rf "$work"',
+          "}",
+          "",
+        ]
+      : []),
+    ...(reads
+      ? [
+          "checkout() {",
+          "  check",
+          "  for name in $siblings; do",
+          '    [ ! -e "../$name" ] || die "../$name already exists, and checkout never overwrites one."',
+          '    commit=$(pinned "$name")',
+          "    printf '%s at %s\\n' \"$name\" \"$commit\"",
+          '    case " $github " in',
+          `      *" $name "*) git clone --quiet --no-checkout ${sq(baseline.forge.githubWeb)}/"$name.git" "../$name" ;;`,
+          ...(bundled ? ['      *) fetch_bundle "$name" "$commit" ;;'] : []),
+          "    esac",
+          '    git -C "../$name" checkout --quiet --detach "$commit"',
+          "  done",
+          "}",
+          "",
+        ]
+      : []),
     'case "${1:-}" in',
-    "  pin) shift; pin \"$@\" ;;",
-    "  check) check ;;",
-    "  checkout) checkout ;;",
+    ...(reads ? ['  pin) shift; pin "$@" ;;', "  check) check ;;", "  checkout) checkout ;;"] : []),
+    ...(publishes ? ["  publish) publish ;;"] : []),
     "  -h | --help) sed -n '2,/^set -eu$/p' \"$0\" | sed -n 's/^# \\{0,1\\}//p' ;;",
-    "  *) die \"Usage: sh .agents/siblings pin [<repository>...] | check | checkout\" ;;",
+    `  *) die "Usage: sh .agents/siblings ${usage}" ;;`,
     "esac",
     "",
   ].join("\n");
@@ -1389,8 +1490,12 @@ function githooks(repo, manifest) {
   const hooks = ["pre-commit", "pre-push"].filter((hook) => files[`.githooks/${hook}`]);
   files[".githooks/install"] = hooks.length > 0 ? installHook(hooks) : null;
   // The gate runs in CI, except where the manifest says no runner can build this repository.
-  files[".depot/workflows/ci.yml"] = tasks.ci && manifest.runner !== "none" ? ciWorkflow(manifest, tasks) : null;
-  files[".agents/siblings"] = (manifest.siblings ?? []).length > 0 ? siblingsScript(manifest) : null;
+  files[".depot/workflows/ci.yml"] = tasks.ci && manifest.runner !== "none" ? ciWorkflow(repo, manifest, tasks) : null;
+  files[".agents/siblings"] = (manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? siblingsScript(repo, manifest) : null;
+  // A sibling on Entire reaches CI only as the bundle its own CI publishes.
+  for (const name of siblingsOnEntire(manifest).filter((sibling) => !baseline.siblings.published.includes(sibling))) {
+    problem(repo, `${name} is a sibling on Entire, and its CI publishes no bundle for CI here to fetch: add it to \`siblings.published\` in ai/workspace/baseline.json, then render ${name}`);
+  }
   for (const [relative, content] of Object.entries(files)) {
     if (content) emit(repo, relative, content);
     else if (exists(path.join(repo, relative)) && fs.readFileSync(path.join(repo, relative), "utf8").includes(GENERATED)) remove(repo, relative);
@@ -1598,7 +1703,7 @@ const compareVersions = (a, b) => {
   return 0;
 };
 
-function checkToolchain(repo) {
+function checkToolchain(repo, manifest) {
   // Deleted files still in the index are not there any more.
   const files = trackedFiles(repo).map((file) => path.normalize(file)).filter((file) => exists(path.join(repo, file)));
   const markers = files.filter((file) => TOOLCHAIN_MARKERS.includes(path.basename(file)) && !/(^|\/)(node_modules|testdata|vendor|examples?|tests?)\//.test(file));
@@ -1613,7 +1718,7 @@ function checkToolchain(repo) {
   const pins = baseline.toolchain;
   const minVersion = /^min_version\s*=\s*"([^"]+)"/m.exec(mise)?.[1];
   if (minVersion !== pins.mise) problem(repo, `mise.toml sets min_version ${minVersion ? `"${minVersion}"` : "nowhere"}: every repository sets "${pins.mise}" (ai/workspace/baseline.json \`toolchain\`)`);
-  for (const tool of ["node", "npm", "depot"]) {
+  for (const tool of ["node", "npm", "depot", "oras"]) {
     const pinned = new RegExp(`^${tool}\\s*=\\s*"([^"]+)"`, "m").exec(mise)?.[1];
     if (pinned && pinned !== pins[tool]) problem(repo, `mise.toml pins ${tool} ${pinned}: every repository pins ${pins[tool]} (ai/workspace/baseline.json \`toolchain\`)`);
   }
@@ -1622,6 +1727,11 @@ function checkToolchain(repo) {
   // A repository with a CI workflow pins the CLI that reads its runs and runs its gate on local changes.
   if (exists(path.join(repo, ".depot/workflows/ci.yml")) && !/^depot\s*=/m.test(mise)) {
     problem(repo, `mise.toml pins no depot, and .depot/workflows/ci.yml runs this repository's gate: pin depot = "${pins.depot}"`);
+  }
+  // A repository whose CI publishes or fetches sibling bundles pins the client that moves them.
+  const movesBundles = publishesBundles(repo) || siblingsOnEntire(manifest).length > 0;
+  if (exists(path.join(repo, ".depot/workflows/ci.yml")) && movesBundles && !/^oras\s*=/m.test(mise)) {
+    problem(repo, `mise.toml pins no oras, and this repository's CI publishes or fetches sibling bundles with it: pin oras = "${pins.oras}"`);
   }
   if (markers.length > 0 && !isStandalone(repo) && !gateTasks(repo).ci) {
     problem(repo, `mise.toml has no \`ci\` task, and ${markers[0]} says this repository builds: the gate is \`mise run ci\` in every repository`);
@@ -1868,7 +1978,7 @@ function apply(repo) {
     editorconfig(repo);
     gitattributes(repo);
     checkPaths(repo);
-    checkToolchain(repo);
+    checkToolchain(repo, manifest);
     checkStandalone(repo);
     checkScripts(repo, manifest, { standalone: true });
     checkPublic(repo);
@@ -1907,7 +2017,7 @@ function apply(repo) {
   editorconfig(repo);
   gitattributes(repo);
   checkPaths(repo);
-  checkToolchain(repo);
+  checkToolchain(repo, manifest);
   checkForge(repo);
   checkScripts(repo, manifest);
   checkTasks(repo);
