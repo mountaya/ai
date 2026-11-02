@@ -1,0 +1,16 @@
+{
+  "name": "mountaya",
+  "owner": {
+    "name": "Mountaya",
+    "email": "engineering@mountaya.com",
+    "url": "https://www.mountaya.com"
+  },
+  "plugins": [
+    {
+      "name": "mountaya",
+      "source": "./providers/cursor/plugin",
+      "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication, and the Mountaya MCP Server itself.",
+      "version": "1.3.0"
+    }
+  ]
+}

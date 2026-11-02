@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "mountaya": {
+      "type": "http",
+      "url": "https://mcp.mountaya.com/",
+      "headers": {
+        "X-API-Key": "${MOUNTAYA_PUBLISHABLE_KEY}",
+        "X-Secret-Key": "${MOUNTAYA_SECRET_KEY}"
+      }
+    }
+  }
+}

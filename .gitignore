@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+node_modules/
+
+# >>> mountaya-ai: local agent state, rendered by ai/scripts/apply.mjs
+.claude/settings.local.json
+.claude/worktrees/
+.claude/.flags/
+.claude/.logs/
+.entire/agent-guide.md
+.playwright-mcp/
+.DS_Store
+.env
+.env.*
+!.env.example
+.claude/scheduled_tasks.lock
+/*/**/.claude/
+# <<< mountaya-ai

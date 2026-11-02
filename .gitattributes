@@ -1,0 +1,11 @@
+# >>> mountaya-ai: line endings, rendered by ai/scripts/apply.mjs
+* text=auto eol=lf
+*.bat -text
+# <<< mountaya-ai
+
+providers/** linguist-generated=true
+.claude-plugin/marketplace.json linguist-generated=true
+.cursor-plugin/marketplace.json linguist-generated=true
+.codex-plugin/marketplace.json linguist-generated=true
+gemini-extension.json linguist-generated=true
+skills/*/scripts/_mountaya_http.py linguist-generated=true

@@ -1,0 +1,131 @@
+# The repository agent standard
+
+Every Mountaya repository, public or private, code or not, has the same agent setup. A person
+or an agent who has worked in one finds everything in the same place in the next.
+
+`scripts/apply.mjs` holds the standard: each rule below is either **rendered** (written by the
+generator, so it cannot drift) or **checked** (verified by `apply.mjs --check`, which exits
+non-zero on any gap). `apply.mjs --all --check` from this repository checks every sibling, and
+reports any git repository that has no manifest at all.
+
+## Files
+
+| Path | Rule | How |
+| --- | --- | --- |
+| `.agents/manifest.json` | The only hand-written agent configuration. Plugins (`plugins` for Mountaya's, `externalPlugins` by full id, `marketplaces` for their sources), MCP servers (`mcp` from the catalog, `mcpServers` for one only this repository uses), permissions, skills linked from a sibling (`linkedSkills`), the repositories its gate reads beside it (`siblings`), its own setup steps (`setupChecks`), what its install needs that only a person holds, in a gitignored file (`installEnvFile`, `installEnv`), Entire redaction rules (`entire`). How CI runs it: the Depot runner (`runner`, or `"none"` where no Depot runner can build it), what a fresh sandbox runs before the gate (`ciSetup`, after `setup`) and the Depot secrets the gate reads (`ciSecrets`). What a push of `main` ships without waiting for a person, which pre-push warns about (`pushWarnings`). It names the CLIs its scripts run beyond the common ones (`clis`), and a private repository also what a public one may not name (`privateTerms`). The gate itself is not here: it is `mise.toml`'s `ci` task | checked: present |
+| `AGENTS.md` | The entry point for every agent: what the repository is, its commands, the rules that hold everywhere, a "Rules by path" table when it has rules, its skills. It ends with the tooling block | checked: present; block rendered |
+| `CLAUDE.md` | First line `@AGENTS.md`. Anything after it is for Claude Code only | rendered when missing; checked |
+| `CONTRIBUTING.md` | Ends its onboarding with the "Working with an AI agent" block | block rendered; file created when missing |
+| `.agents/README.md` | Says what `.agents/` holds and which skills are own, vendored or linked | block rendered; file created when missing |
+| `.claude/settings.json` | Model, effort, plan mode, marketplaces, plugins, enabled MCP servers and permissions come from the baseline and the manifest. Hooks and any other key are the repository's | rendered |
+| `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml` | The same MCP servers for every agent; a file that would declare none does not exist | rendered |
+| `.gitignore` | What no repository commits: per-machine agent state, `.DS_Store`, `.env` files (`.env.example` excepted) and a stray `.claude/` below the root. The shared configuration above is never ignored | block rendered; checked |
+| `.editorconfig`, `.gitattributes` | Their shared head: editor defaults (UTF-8, LF, two-space indent, tabs in a Makefile) and LF line endings. The repository's own sections and lines follow it and may override it | block rendered |
+| `.entire/settings.json` | In a git repository: Entire records Claude Code, Codex and Cursor. Sessions are pushed in every repository, public or private, so `entire search`, `entire experts` and a trail's resume work from any machine, once the baseline's `pushSessions` is on: until the first release it is off and checkpoints stay on the machine; every commit carries its `Entire-Checkpoint` trailer; telemetry and redaction come from the baseline | settings rendered; enablement checked |
+| `.agents/setup` | One command that sets a clone up: the Entire CLI and login, the repositories it builds against (the manifest's `siblings`, its linked skills' repositories, `ai`), the git hooks, Entire's recording for every agent, the shared conventions in Claude Code, Codex and Cursor, Brain, mise and the toolchain `mise.toml` pins, the manifest's `setup` run on it, with the values `installEnvFile` holds, and `setupChecks`. What a deploy needs lives in CI, never on a person's machine. It asks before each step, does only what is missing, and is the person's to run; `--check` reports only | rendered |
+| `.githooks/` | `pre-commit` runs `mise run ci:quick`: formatting and linting. `pre-push` runs no check and never stops a push: on a push of `main` it prints, in orange, each `pushWarnings` entry whose paths the push changes, and it runs Entire's own pre-push step where it stands in for it. `install` wires them into `.git/hooks` beside Entire's hooks, never sets `core.hooksPath`, and removes what an earlier version installed (`reference-transaction`, the stamps) | rendered from `mise.toml`'s tasks; installed by rendering in a git work tree, and checked |
+| `.depot/workflows/ci.yml` | The gate on Depot CI: `mise run ci` with `CI=true` on every push to Entire, each job a check on the commit. It clones the `siblings` at their pins, runs `setup` and `ciSetup`, and passes `ciSecrets`. Where a `deploy` task exists it has no push trigger: the repository's hand-written `ship.yml` calls it, then ships, and only a private repository has one | rendered, unless `runner` is `"none"` |
+| `siblings.lock`, `.agents/siblings` | The sibling commits CI builds against, one `<repository> <commit>` line each. `sh .agents/siblings pin [<repository>]` writes a sibling's current commit, refusing uncommitted work and a commit no remote branch holds; `checkout` clones them in CI. A pin may name an unreleased commit on any branch, which is how unpublished work is tried without a release | the script rendered; the lock written by a person and checked against `siblings` |
+| `scripts/lib/common.sh` | How a script prints, stops and checks its tools (`info`, `ok`, `warn`, `die`, `has_cmd`, `require_cmd`, `require_pinned`), in every repository with shell scripts in `scripts/`. Deploy logic stays in the repository that deploys | rendered |
+| `README.md` | Has `## Requirements`, `## Setup` and `## Commands`, in that order of reading, wherever there is a `mise.toml`. Requirements names every CLI a script checks for | checked |
+
+## Where repositories live
+
+- **Every Mountaya repository is an Entire-native repository** in the `mountaya` project:
+  `https://entire.com/et/mountaya/<repo>`, cloned with `entire repo clone /et/mountaya/<repo>`.
+  The open-source libraries the baseline's `forge.github` names stay on GitHub. *Checked: no
+  committed file links or clones another repository's GitHub address.*
+- **CI runs on Depot, for every push to Entire.** Every repository answers to the same commands:
+  `mise run ci` (the gate, run by `.depot/workflows/ci.yml`), `mise run ci:quick` (pre-commit) and,
+  where it ships, `mise run deploy`, which the repository's own `ship.yml` runs once the gate passed
+  on `main`. CI builds against the sibling commits `siblings.lock` pins, never against a working
+  tree. A failing gate does not stop a push; it stops what ships. *Rendered (hooks, workflow);
+  checked (installed, the lock, and a `ci` task wherever a toolchain marker says the repository
+  builds).*
+- **The same commands everywhere.** Beyond those three, `mise run lint`, `test`, `build` and
+  `format` wherever they apply, each one line over the repository's own target. `sh .agents/setup`
+  is the one documented first step, and `sh .agents/setup --check` the one way to ask what is
+  missing. *Checked: a repository with a gate has a `lint` task.*
+- **A script checks what it runs.** Before it has any effect, every shell script checks each CLI
+  it will run, names the install step and exits non-zero. One in `scripts/` also has
+  `set -euo pipefail` (or a `# No set -e:` comment saying why) and answers `--help`. Agent hooks,
+  what runs on a server, sourced libraries and a report that never fails are left out. *Checked,
+  by reading each script: a heuristic that fails one that forgets.*
+- **Internal scripts live in private repositories.** A public repository (the baseline's `public`)
+  names no private infrastructure. This repository stays public and generic: what is specific to a
+  repository that deploys is in its manifest. *Checked against the `privateTerms` of the private
+  manifests beside it, so this repository never holds the list; skipped where none is checked out.*
+- **Every tool a repository's commands run is pinned in `mise.toml`**: Node and npm, Go, Java,
+  Swift, the linters, the code generators and every CLI a command calls.
+  Never an `.nvmrc` beside it, never a `brew install` or a `go install …@latest` in a script or a
+  doc. The Go pin is on the release line of the newest `go` line among the repository's `go.mod`
+  files, and no older than it. A linter that must be built with that Go comes from mise's `go:`
+  backend. Docker Desktop and Xcode are the only tools installed by hand. The git hooks, CI and
+  `.agents/setup` run on the pins, so a command never depends on what a shell happens to have.
+  Every `mise.toml` sets the baseline's `min_version`, and every one that runs Node pins the
+  baseline's Node and npm (`toolchain`): a gate builds its siblings on its own pins, so they
+  share one. *Rendered (hooks, setup); checked: a repository with a `package.json`, `go.mod`,
+  SwiftPM or Gradle build and no `mise.toml`, an `.nvmrc`, a Go pin that cannot build `go.mod`,
+  a `min_version`, Node or npm other than the baseline's.*
+- **Review happens on Entire trails.** A trail is merged on entire.com or by merging into `main` and
+  pushing it: CI runs the gate either way, and where the repository ships, ships the merged commit.
+
+## Rules and skills
+
+- **Rules live in `.agents/rules/`**, each with `paths:` frontmatter naming what it governs.
+  `.claude/rules` is a symlink to the directory. A rule without `paths:` would load on every
+  task. *Rendered (link); checked (frontmatter).*
+- **Skills live in `.agents/skills/<name>/`**, each linked into `.claude/skills/<name>`. Nothing
+  under `.claude/skills/` is a real directory. *Rendered; checked.*
+- **A skill's `name` equals its directory and it has a `description`.** *Checked.*
+- **A vendored skill is pinned in `skills-lock.json`** and present in `.agents/skills/`.
+  *Checked.*
+- **A skill another repository owns is linked, not copied** (`linkedSkills`), so the two cannot
+  disagree. *Rendered; checked that it resolves.*
+- **Conventions a public repository follows ship from this repository** as plugins. A
+  convention only private repositories follow lives in the private repository that owns it and
+  is linked from the others.
+- **Prose names files under `.agents/`**, never `.claude/rules/` or `.claude/skills/`, which
+  only Claude Code can follow. *Checked in AGENTS.md, CLAUDE.md, CONTRIBUTING.md and README.md.*
+- **rtk is a user-level tool.** The block `rtk init` writes never goes into a repository.
+  *Checked.*
+
+## Behaviour
+
+- **Git is read-only for an agent.** A person stages, commits and pushes. The deny list is in
+  the baseline and `mountaya-core`'s guard enforces it.
+- **Entire's repository, trail, account and setup commands are the person's.** An agent reads
+  Entire (status, search, why, checkpoints, sessions, trails and their findings, Brain, Graph),
+  answers trail findings and records facts with `entire brain remember`. The deny list is in the
+  baseline and `mountaya-core`'s guard enforces it.
+- **Every agent gets the same tools**: Entire Graph for structure, Entire Brain and checkpoints
+  for history, context-mode and rtk where installed. Entire is required; the tooling block of
+  `AGENTS.md` says how to install each and what happens without it.
+- **A repository's own guards** (a hook that only its toolchain implies) live in its
+  `.claude/hooks/` with a fixture test, wired into its own check.
+
+## Standalone repositories
+
+An open-source library anyone may use and contribute to (listed in `workspace/standalone.json`)
+follows the same layout, so a maintainer finds everything where they expect it, but a
+contributor never needs Mountaya's tooling, accounts or vocabulary to work in it.
+
+| Same as every repository | Different in a standalone one |
+| --- | --- |
+| `AGENTS.md` is the entry point; `CLAUDE.md` imports it | `AGENTS.md` has no tooling block: the repository needs no tool beyond its toolchain |
+| Skills in `.agents/skills/`, rules in `.agents/rules/`, linked into `.claude/` | Its manifest lives here, in `workspace/standalone.json`, not in the repository |
+| "Working with an AI agent" in `CONTRIBUTING.md`, the layout block in `.agents/README.md` | Their markers and text name no generator and no Mountaya repository |
+| Per-machine agent state is ignored | `.entire/` is ignored too |
+| Mountaya's model, effort, plan mode, plugins and git rules for its maintainers | They are rendered into `.claude/settings.local.json`, which a clone never receives; the committed `.claude/settings.json` holds only the permissions the repository's own commands need |
+| Entire records maintainer sessions | Entire is not used: the repository lives on GitHub. Nothing of it is installed, neither `.entire/`, its git hooks, any agent's hooks nor its plugin: `apply.mjs --check` fails while any remains and names `entire disable --uninstall --force`, and `setup.mjs` runs it |
+| CI runs on Depot, from Entire | It keeps its own CI where it is hosted, on GitHub. Its scripts still check the CLIs they run, with a local check |
+| `mise.toml` pins every tool its commands run | Its CI installs them from the same file, so a version is written once |
+
+*Checked:* no committed agent file in a standalone repository refers to Mountaya's own tooling
+(this repository, its generator, its plugins, its Entire project), and none of `.mcp.json`,
+`.cursor/mcp.json` or `.codex/config.toml` exists there.
+
+## Changing the standard
+
+Edit `workspace/baseline.json`, `mcp/servers.json` or `scripts/apply.mjs` here, run
+`make apply`, and commit the result in every repository it touched.

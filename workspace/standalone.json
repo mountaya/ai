@@ -1,0 +1,28 @@
+{
+  "note": "Open-source repositories anyone can contribute to without knowing Mountaya. They follow the standard's layout, but nothing Mountaya-specific is committed to them: the manifest lives here, and what it renders goes into files a clone never receives (.claude/settings.local.json, .entire/). See workspace/STANDARD.md, 'Standalone repositories'.",
+  "repositories": {
+    "helix.go": {
+      "plugins": [],
+      "mcp": [],
+      "permissions": {
+        "deny": [],
+        "allow": ["Bash(make lint)", "Bash(make test)", "Bash(make vulncheck)", "Bash(go vet:*)", "Bash(go test:*)"]
+      },
+      "public": {
+        "allow": ["Bash(make lint)", "Bash(make test)", "Bash(make vulncheck)", "Bash(go vet:*)", "Bash(go test:*)"]
+      }
+    },
+    "helix.ts": {
+      "plugins": ["mountaya-typescript"],
+      "mcp": [],
+      "permissions": {
+        "deny": ["Bash(npm publish:*)"],
+        "allow": ["Bash(npm run lint)", "Bash(npm run build)"]
+      },
+      "public": {
+        "deny": ["Edit(./dist/**)"],
+        "allow": ["Bash(npm run lint)", "Bash(npm run format)", "Bash(npm run build)"]
+      }
+    }
+  }
+}

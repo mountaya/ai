@@ -1,0 +1,27 @@
+# Every tool this repository's scripts run on. `sh .agents/setup` installs them, and the git
+# hooks run every step on them. The gate is `mise run ci`, as in every Mountaya repository.
+min_version = "2026.9.15"
+
+[tools]
+node = "26.10.0"
+npm = "11.21.0"
+python = "3.15.0"
+jq = "1.8.2"
+# Reads CI's runs and runs its gate on local changes (`depot ci run --workflow .depot/workflows/ci.yml`).
+depot = "2.103.5"
+
+[tasks.ci]
+description = "The gate, which CI runs on every push: drift, validation, hook, setup and helper tests"
+run = "make check"
+
+[tasks."ci:quick"]
+description = "What pre-commit runs: drift and validation"
+run = ["node scripts/sync.mjs --check", "node scripts/validate.mjs"]
+
+[tasks.lint]
+description = "The skills, plugins and generated files, validated"
+run = "node scripts/validate.mjs"
+
+[tasks.test]
+description = "The hook, setup and helper fixture tests"
+run = "make test"

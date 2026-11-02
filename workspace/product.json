@@ -1,0 +1,47 @@
+{
+  "name": "mountaya",
+  "displayName": "Mountaya",
+  "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication, and the Mountaya MCP Server itself.",
+  "shortDescription": "Outdoor routing, terrain and maps for your product",
+  "author": {
+    "name": "Mountaya",
+    "url": "https://www.mountaya.com"
+  },
+  "homepage": "https://docs.mountaya.com/en/tools/ai-agents/",
+  "license": "MIT",
+  "category": "development",
+  "keywords": [
+    "mountaya",
+    "maps",
+    "routing",
+    "outdoor",
+    "mcp",
+    "maplibre"
+  ],
+  "products": [
+    {
+      "name": "Map Publishing",
+      "skill": "mountaya-map-publishing"
+    },
+    {
+      "name": "Embedded Studio",
+      "skill": "mountaya-sdk-typescript"
+    },
+    {
+      "name": "SDKs & Elements",
+      "skill": "mountaya-sdk-typescript"
+    },
+    {
+      "name": "Data API",
+      "skill": "mountaya-data-api"
+    },
+    {
+      "name": "MCP Server",
+      "skill": "mountaya-mcp"
+    },
+    {
+      "name": "Tile API",
+      "skill": "mountaya-tile-api"
+    }
+  ]
+}

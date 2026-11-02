@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "mountaya-typescript",
+  "displayName": "Mountaya TypeScript",
+  "version": "1.3.0",
+  "description": "TypeScript conventions shared across Mountaya's TypeScript repositories: the Google TypeScript style guide as Mountaya applies it, and helix.ts library discipline.",
+  "author": {
+    "name": "Mountaya",
+    "url": "https://www.mountaya.com"
+  },
+  "homepage": "https://docs.mountaya.com/en/tools/ai-agents/",
+  "license": "MIT",
+  "keywords": [
+    "typescript",
+    "biome",
+    "conventions",
+    "style-guide",
+    "helix"
+  ],
+  "repository": "https://entire.com/et/mountaya/ai"
+}

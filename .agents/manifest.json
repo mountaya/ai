@@ -1,0 +1,19 @@
+{
+  "plugins": [],
+  "mcp": [],
+  "permissions": {
+    "deny": [],
+    "allow": [
+      "Bash(node scripts/sync.mjs:*)",
+      "Bash(node scripts/validate.mjs)",
+      "Bash(node scripts/apply.mjs:*)",
+      "Bash(bash scripts/test-hooks.sh)",
+      "Bash(make check)",
+      "Bash(make sync)",
+      "Bash(make test)",
+      "Bash(make apply)",
+      "Bash(bash scripts/test-setup.sh)",
+      "Bash(python3 -I -B scripts/test-http.py)"
+    ]
+  }
+}

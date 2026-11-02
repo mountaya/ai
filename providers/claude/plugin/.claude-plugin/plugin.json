@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "displayName": "Mountaya",
+  "name": "mountaya",
+  "version": "1.3.0",
+  "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication, and the Mountaya MCP Server itself.",
+  "author": {
+    "name": "Mountaya",
+    "url": "https://www.mountaya.com"
+  },
+  "homepage": "https://docs.mountaya.com/en/tools/ai-agents/",
+  "repository": "https://entire.com/et/mountaya/ai",
+  "license": "MIT",
+  "keywords": [
+    "mountaya",
+    "maps",
+    "routing",
+    "outdoor",
+    "mcp",
+    "maplibre"
+  ]
+}

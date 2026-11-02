@@ -1,0 +1,34 @@
+{
+  "servers": {
+    "mountaya": {
+      "purpose": "Mountaya's public MCP server: the Data API (routing, places, terrain, geometry analysis) as read-only tools.",
+      "transport": "http",
+      "url": "https://mcp.mountaya.com/",
+      "auth": "OAuth for interactive assistants. Unattended clients send a key pair: X-API-Key (a publishable key with the `mcp` scope) and X-Secret-Key.",
+      "headers": {
+        "X-API-Key": "${MOUNTAYA_PUBLISHABLE_KEY}",
+        "X-Secret-Key": "${MOUNTAYA_SECRET_KEY}"
+      },
+      "oauth": true,
+      "placeholders": {
+        "X-API-Key": "pk_your_publishable_key",
+        "X-Secret-Key": "sk_your_secret_key"
+      }
+    },
+    "playwright": {
+      "purpose": "Drives a Chromium browser to verify a change in the running application.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--browser",
+        "chromium"
+      ],
+      "auth": "None.",
+      "allow": [
+        "mcp__playwright__*"
+      ]
+    }
+  }
+}

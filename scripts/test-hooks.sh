@@ -1,0 +1,516 @@
+#!/usr/bin/env bash
+# Fixture tests for the PreToolUse guards. Each case pipes a hook payload into a
+# guard and asserts the JSON it writes on stdout.
+#
+# The assertions worth keeping in mind:
+#   * a denial carries hookSpecificOutput.permissionDecision == "deny";
+#   * a nudge carries additionalContext and NO permissionDecision key, because
+#     any decision value (including "allow") replaces the user's permission
+#     prompt, and a size hint must never do that;
+#   * a read-only command produces no output at all.
+#
+# Usage: bash scripts/test-hooks.sh
+# No set -e: a failing case is reported and counted, and the exit status says whether any did.
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/common.sh
+. "$ROOT/scripts/lib/common.sh"
+answer_help "$@"
+require_pinned node
+require_pinned npm
+require_pinned jq
+CORE="$ROOT/plugins/mountaya-core/hooks/pre-bash-guard.sh"
+DART="$ROOT/plugins/mountaya-dart/hooks/pre-bash-guard-dart.sh"
+BANNER="$ROOT/plugins/mountaya-core/hooks/session-start.sh"
+
+PASS=0
+FAIL=0
+
+command -v jq >/dev/null 2>&1 || { echo "jq is required to run these tests"; exit 2; }
+
+# run <guard> <command> -> the guard's stdout
+run() {
+  jq -cn --arg c "$2" '{tool_input:{command:$c}}' | bash "$1" 2>/dev/null
+}
+
+# ok <label> <condition-result>
+report() {
+  if [ "$2" = "yes" ]; then
+    PASS=$((PASS + 1))
+    printf '  ok   %s\n' "$1"
+  else
+    FAIL=$((FAIL + 1))
+    printf '  FAIL %s\n' "$1"
+    printf '       got: %s\n' "${3:-<empty>}"
+  fi
+}
+
+# expect_deny <guard> <command> <label>
+expect_deny() {
+  out=$(run "$1" "$2")
+  got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null || echo "unparseable")
+  reason=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null || echo "")
+  if [ "$got" = "deny" ] && [ -n "$reason" ]; then
+    report "$3" yes
+  else
+    report "$3" no "$out"
+  fi
+}
+
+# expect_silent <guard> <command> <label>
+expect_silent() {
+  out=$(run "$1" "$2")
+  if [ -z "$out" ]; then
+    report "$3" yes
+  else
+    report "$3" no "$out"
+  fi
+}
+
+# expect_nudge <guard> <command> <label>
+# A nudge must carry context and must NOT carry a decision of any kind.
+expect_nudge() {
+  out=$(run "$1" "$2")
+  ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null || echo "")
+  hasdec=$(printf '%s' "$out" | jq -r 'if (.hookSpecificOutput | has("permissionDecision")) or has("decision") then "yes" else "no" end' 2>/dev/null || echo "yes")
+  if [ -n "$ctx" ] && [ "$hasdec" = "no" ]; then
+    report "$3" yes
+  else
+    report "$3" no "$out"
+  fi
+}
+
+echo "mountaya-core: pre-bash-guard.sh"
+expect_deny   "$CORE" 'git commit -m "x"'                        'git commit is denied'
+expect_deny   "$CORE" 'git push origin main'                     'git push is denied'
+expect_deny   "$CORE" 'git diff && git push'                     'a write hidden behind a read is denied'
+expect_deny   "$CORE" 'git config user.email me@example.com'     'git config write is denied'
+expect_deny   "$CORE" 'git remote add origin git@host:x/y.git'   'git remote write is denied'
+expect_deny   "$CORE" 'gh pr create --title x'                   'gh pr create is denied'
+expect_deny   "$CORE" 'gh api -X POST /repos/x/y/issues'         'gh api write is denied'
+expect_silent "$CORE" 'git diff'                                 'git diff is allowed'
+expect_silent "$CORE" 'git log --oneline -5'                     'git log is allowed'
+expect_silent "$CORE" 'git config --get user.email'              'git config --get is allowed'
+expect_silent "$CORE" 'git remote -v'                            'git remote -v is allowed'
+expect_silent "$CORE" 'ls -la'                                   'ls is allowed'
+expect_silent "$CORE" 'head README.md'                           'a default head is allowed'
+expect_nudge  "$CORE" 'head -n 500 README.md'                    'head -n 500 nudges without a decision'
+expect_nudge  "$CORE" 'grep -r foo .'                            'recursive grep nudges without a decision'
+expect_deny   "$CORE" 'git -C ../platform push origin main'      'a write behind git -C is denied'
+expect_deny   "$CORE" 'git --no-pager -c user.name=x commit -m y' 'a write behind global options is denied'
+expect_deny   "$CORE" 'git -C ../x remote set-url origin y'      'a remote write behind git -C is denied'
+expect_silent "$CORE" 'git -C ../platform log --oneline -5'      'a read behind git -C is allowed'
+
+echo
+echo "mountaya-core: pre-bash-guard.sh, Depot CI"
+expect_deny   "$CORE" 'depot ci dispatch --repo et/mountaya/web --workflow ship.yml' 'dispatching a workflow is denied'
+expect_deny   "$CORE" 'depot ci rerun 123'                       'a re-run is denied'
+expect_deny   "$CORE" 'depot ci secrets add NAME'                'Depot secrets are denied'
+expect_deny   "$CORE" 'depot ci vars add NAME --value x'         'Depot variables are denied'
+expect_deny   "$CORE" 'depot ci run --workflow .depot/workflows/ship.yml' 'a local run of another workflow is denied'
+expect_deny   "$CORE" 'depot ci run'                             'a local run naming no workflow is denied'
+expect_silent "$CORE" 'depot ci run --workflow .depot/workflows/ci.yml' 'a local run of the gate is allowed'
+expect_silent "$CORE" 'depot ci run list'                        'listing runs is allowed'
+expect_silent "$CORE" 'depot ci logs 123'                        'reading a run is allowed'
+echo
+echo "mountaya-core: pre-bash-guard.sh, Entire"
+expect_deny   "$CORE" 'entire enable --agent claude-code'        'entire enable is denied'
+expect_deny   "$CORE" 'entire login'                             'entire login is denied'
+expect_deny   "$CORE" 'entire --context work plugin install brain' 'a setup command behind --context is denied'
+expect_deny   "$CORE" 'entire repo create web --project mountaya' 'entire repo create is denied'
+expect_deny   "$CORE" 'entire repo clone /et/mountaya/schemas'   'entire repo clone is denied'
+expect_deny   "$CORE" 'entire repo protection add /et/mountaya/ai main' 'entire repo protection is denied'
+expect_deny   "$CORE" 'entire trail merge 12 --yes'              'entire trail merge is denied'
+expect_deny   "$CORE" 'entire trail comment add 12 --body x'     'entire trail comment is denied'
+expect_deny   "$CORE" 'entire session stop'                      'entire session stop is denied'
+expect_deny   "$CORE" 'entire brain setup --no-backfill --no-daemon' 'entire brain setup is denied'
+expect_deny   "$CORE" 'entire graph setup --repo .'              'entire graph setup is denied'
+expect_deny   "$CORE" 'entire checkpoint explain 01JX --generate' 'a generated checkpoint summary is denied'
+expect_deny   "$CORE" 'entire status && entire configure --force' 'a setup command hidden behind a read is denied'
+expect_silent "$CORE" 'entire status'                            'entire status is allowed'
+expect_silent "$CORE" 'entire search "retry backoff" --compact'  'entire search is allowed'
+expect_silent "$CORE" 'entire why internal/cli/root.go:181'      'entire why is allowed'
+expect_silent "$CORE" 'entire checkpoint explain 01JX --short'   'entire checkpoint explain is allowed'
+expect_silent "$CORE" 'entire trail show 12'                     'entire trail show is allowed'
+expect_silent "$CORE" 'entire trail finding resolve 12 F1'       'answering a trail finding is allowed'
+expect_silent "$CORE" 'entire brain remember "x" --kind decision --path a.go' 'entire brain remember is allowed'
+expect_silent "$CORE" 'entire graph query --profile full "where tokens are minted"' 'entire graph query is allowed'
+expect_silent "$CORE" 'entire repo view /et/mountaya/ai'         'entire repo view is allowed'
+expect_silent "$CORE" 'entire auth status'                       'entire auth status is allowed'
+expect_deny   "$CORE" 'entire auth token'                        'entire auth token is denied'
+expect_deny   "$CORE" 'entire auth switch work'                  'entire auth switch is denied'
+expect_deny   "$CORE" 'sh .agents/setup'                         'running the setup is denied'
+expect_deny   "$CORE" 'sh .agents/setup --yes'                   'running the setup with --yes is denied'
+expect_deny   "$CORE" 'cd ../platform && sh .agents/setup'       'running the setup behind a cd is denied'
+expect_deny   "$CORE" 'node ../ai/scripts/setup.mjs .'           'running setup.mjs is denied'
+expect_silent "$CORE" 'sh .agents/setup --check'                 'the setup with --check is allowed'
+expect_silent "$CORE" 'node ../ai/scripts/setup.mjs . --check'   'setup.mjs with --check is allowed'
+expect_silent "$CORE" 'cat .agents/setup'                        'reading the setup is allowed'
+
+# A malformed payload must not fail the hook: a non-zero exit reports a hook
+# error on every Bash call for the rest of the session.
+printf 'not json' | bash "$CORE" >/dev/null 2>&1
+rc=$?
+report 'malformed stdin exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)"
+printf '' | bash "$CORE" >/dev/null 2>&1
+rc=$?
+report 'empty stdin exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)"
+
+echo
+echo "mountaya-dart: pre-bash-guard-dart.sh"
+expect_deny   "$DART" 'dart compile exe bin/main.dart'            'the executable-producing compile verb is denied'
+expect_deny   "$DART" 'cd tool && dart compile kernel main.dart'  'the compile verb is denied mid-command'
+expect_silent "$DART" 'dart analyze'                              'dart analyze is allowed'
+expect_silent "$DART" 'dart run bin/main.dart'                    'dart run is allowed'
+expect_silent "$DART" 'flutter build apk'                         'flutter build is allowed'
+printf 'not json' | bash "$DART" >/dev/null 2>&1
+rc=$?
+report 'malformed stdin exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)"
+
+# The banner writes to stderr only: anything on stdout would be injected into
+# the conversation as context on every session start.
+echo
+echo "mountaya-core: session-start.sh"
+for source in startup resume compact clear; do
+  out=$(cd "$ROOT" && jq -cn --arg s "$source" '{source:$s,permission_mode:"plan"}' | bash "$BANNER" 2>"$ROOT/.banner.err")
+  rc=$?
+  err=$(cat "$ROOT/.banner.err"); rm -f "$ROOT/.banner.err"
+  report "source=$source exits 0" "$([ $rc -eq 0 ] && echo yes || echo no)" "exit $rc"
+  report "source=$source prints the banner on stderr" "$(printf '%s' "$err" | grep -q '\[mountaya\]' && echo yes || echo no)" "$err"
+  if [ "$source" = startup ]; then
+    report "source=startup names Entire's state" "$(printf '%s' "$err" | grep -qE '\[mountaya\] entire( [0-9]| not installed)' && echo yes || echo no)" "$err"
+  fi
+done
+out=$(cd "$ROOT" && jq -cn '{source:"startup"}' | PATH=/usr/bin:/bin bash "$BANNER" 2>&1 >/dev/null)
+report 'without the Entire CLI the banner says so' "$(printf '%s' "$out" | grep -q 'entire not installed' && echo yes || echo no)" "$out"
+printf 'not json' | (cd "$ROOT" && bash "$BANNER") >/dev/null 2>&1
+rc=$?
+report 'malformed stdin exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)"
+
+# The hooks and the CI apply.mjs renders from mise.toml's `ci` and `ci:quick` tasks,
+# driven end to end in a scratch repository with a bare remote and one sibling. A fake
+# mise stands in for the real one: it logs its arguments, and `mise run ci:quick`
+# passes while `ok` exists (a file git ignores, so a test can fail the check without
+# dirtying the tree).
+echo
+echo "apply.mjs: .githooks/, .depot/ and .agents/siblings"
+SCRATCH=$(mktemp -d)
+REPO="$SCRATCH/repo"
+REMOTES="$SCRATCH/remotes"
+SIBLING="$SCRATCH/sib"
+REMOTE="$REMOTES/repo.git"
+mkdir -p "$REMOTES" "$SCRATCH/bin"
+git init -q --bare "$REMOTE"
+git init -q --bare "$REMOTES/sib"
+git init -q -b main "$REPO"
+git init -q -b main "$SIBLING"
+mkdir -p "$REPO/.agents"
+cat >"$REPO/.agents/manifest.json" <<'JSON'
+{
+  "plugins": [],
+  "mcp": [],
+  "permissions": { "deny": [], "allow": [] },
+  "siblings": ["sib"]
+}
+JSON
+cat >"$REPO/mise.toml" <<'TOML'
+min_version = "2026.9.15"
+
+[tasks.ci]
+run = "true"
+
+[tasks."ci:quick"]
+run = "test -f ok"
+
+[tasks.lint]
+run = "true"
+TOML
+printf '# scratch\n' >"$REPO/AGENTS.md"
+printf 'ok\n' >>"$REPO/.git/info/exclude"
+cat >"$SCRATCH/bin/mise" <<FAKE
+#!/bin/sh
+printf 'mise %s\n' "\$*" >>"$SCRATCH/mise.log"
+case "\$1 \${2:-}" in
+  "run ci:quick") exec test -f ok ;;
+esac
+exit 0
+FAKE
+chmod +x "$SCRATCH/bin/mise"
+manifest() { jq "$1" "$REPO/.agents/manifest.json" >"$SCRATCH/manifest.json" && mv "$SCRATCH/manifest.json" "$REPO/.agents/manifest.json"; }
+# apply.mjs reports problems here (no Entire, hooks not yet installed): only the files matter.
+render() { node "$ROOT/scripts/apply.mjs" "$REPO" >/dev/null 2>&1; }
+render
+G() { PATH="$SCRATCH/bin:$PATH" git -C "$REPO" -c user.name=test -c user.email=test@example.com "$@"; }
+S() { git -C "$SIBLING" -c user.name=test -c user.email=test@example.com "$@"; }
+gates() { grep -c '^mise run ci$' "$SCRATCH/mise.log" 2>/dev/null || true; }
+printf 'sibling\n' >"$SIBLING/file"
+S add -A && S commit -q -m sibling
+
+# What an earlier version installed, as a clone that had it still holds it.
+mkdir -p "$REPO/.git/hooks" "$REPO/.git/mountaya/ci" "$REPO/.git/mountaya/setup"
+printf '#!/bin/sh\n# mountaya-ai git hook: installed by .githooks/install, runs .githooks/reference-transaction\n' >"$REPO/.git/hooks/reference-transaction"
+printf 'kept\n' >"$REPO/.git/mountaya/setup/toolchain"
+printf 'stale\n' >"$REPO/.git/mountaya/ci/stamp"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report '--check reports a hook nothing renders any more' "$(printf '%s' "$out" | grep -q 'still runs a hook nothing renders any more (reference-transaction)' && echo yes || echo no)" "$out"
+(cd "$REPO" && sh .githooks/install) >/dev/null 2>&1
+report 'install wires pre-commit and pre-push' "$(grep -qs 'mountaya-ai git hook' "$REPO/.git/hooks/pre-commit" && grep -qs 'mountaya-ai git hook' "$REPO/.git/hooks/pre-push" && echo yes || echo no)"
+report 'install removes the old reference-transaction hook' "$([ ! -e "$REPO/.git/hooks/reference-transaction" ] && echo yes || echo no)"
+report 'install removes the old stamps and keeps the setup state' "$([ ! -e "$REPO/.git/mountaya/ci" ] && [ "$(cat "$REPO/.git/mountaya/setup/toolchain" 2>/dev/null)" = kept ] && echo yes || echo no)"
+report 'nothing renders a post-push any more' "$([ ! -e "$REPO/.githooks/post-push" ] && [ ! -e "$REPO/.githooks/reference-transaction" ] && echo yes || echo no)"
+printf '#!/bin/sh\necho not ours\n' >"$REPO/.git/hooks/reference-transaction"
+(cd "$REPO" && sh .githooks/install) >/dev/null 2>&1
+report 'install leaves a reference-transaction hook it did not write' "$(grep -qs 'not ours' "$REPO/.git/hooks/reference-transaction" && echo yes || echo no)"
+rm -f "$REPO/.git/hooks/reference-transaction"
+
+G add -A >/dev/null 2>&1
+G commit -q -m first >/dev/null 2>&1
+report 'a failing pre-commit check stops the commit' "$(G rev-parse -q --verify HEAD >/dev/null 2>&1 && echo no || echo yes)"
+touch "$REPO/ok"
+G commit -q -m first >/dev/null 2>&1
+report 'a passing pre-commit check lets the commit through' "$(G rev-parse -q --verify HEAD >/dev/null 2>&1 && echo yes || echo no)"
+report 'pre-commit runs mise run ci:quick' "$(grep -qx 'mise run ci:quick' "$SCRATCH/mise.log" && echo yes || echo no)" "$(cat "$SCRATCH/mise.log" 2>/dev/null)"
+G remote add origin "$REMOTE"
+out=$(G push origin main 2>&1)
+report 'a push lands' "$([ "$(git --git-dir="$REMOTE" rev-parse -q --verify refs/heads/main)" = "$(G rev-parse HEAD)" ] && echo yes || echo no)" "$out"
+report 'a push runs no gate on this machine' "$([ "$(gates)" = 0 ] && echo yes || echo no)" "$(cat "$SCRATCH/mise.log")"
+report 'without pushWarnings a push prints nothing of ours' "$(printf '%s' "$out" | grep -q '^!' && echo no || echo yes)" "$out"
+
+# The gate runs in CI.
+WF="$REPO/.depot/workflows/ci.yml"
+report 'ci.yml runs the gate with CI set, on every push' "$(grep -q 'run: mise run ci$' "$WF" && grep -q 'CI: "true"' "$WF" && grep -q 'branches: \["\*\*"\]' "$WF" && echo yes || echo no)" "$(cat "$WF" 2>/dev/null)"
+report 'ci.yml clones the siblings at their pins, with a token of their own when CI holds one' "$(grep -q 'run: sh .agents/siblings checkout' "$WF" && grep -q 'ENTIRE_SIBLINGS_TOKEN: ${{ secrets.ENTIRE_SIBLINGS_TOKEN }}' "$WF" && ! grep -q 'ENTIRE_TOKEN:' "$WF" && grep -q "Entire's git helper" "$WF" && echo yes || echo no)"
+report 'ci.yml carries the generated marker' "$(grep -q 'Generated by mountayaapp/ai' "$WF" && echo yes || echo no)"
+manifest '. + {runner: "depot-ubuntu-24.04-8", setup: ["make setup"], ciSetup: ["docker compose up -d --wait"], ciSecrets: ["LICENSE_KEY"]}'
+render
+report 'ci.yml takes the runner, the setup and the secrets from the manifest' "$(grep -q 'runs-on: depot-ubuntu-24.04-8' "$WF" && grep -q '^          make setup$' "$WF" && grep -q '^          docker compose up -d --wait$' "$WF" && [ "$(grep -c 'LICENSE_KEY: ${{ secrets.LICENSE_KEY }}' "$WF")" = 2 ] && echo yes || echo no)" "$(cat "$WF")"
+manifest '. + {runner: "none"}'
+render
+report 'runner "none" renders no workflow' "$([ ! -e "$WF" ] && [ ! -e "$REPO/.depot" ] && echo yes || echo no)"
+manifest '. + {runner: "a laptop"}'
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'a runner that is not a Depot label is refused' "$(printf '%s' "$out" | grep -q 'manifest runner must be a Depot CI label' && echo yes || echo no)" "$out"
+manifest 'del(.runner)'
+printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n\n[tasks."ci:quick"]\nrun = "test -f ok"\n\n[tasks.lint]\nrun = "true"\n\n[tasks.deploy]\nrun = "true"\n' >"$REPO/mise.toml"
+render
+report 'where a deploy task exists, ci.yml is called by ship.yml and has no push trigger' "$(grep -q '^  workflow_call: {}' "$WF" && ! grep -q '^  push:' "$WF" && echo yes || echo no)" "$(cat "$WF")"
+
+# pre-push warns, in orange where a terminal shows it, and never stops a push.
+manifest '. + {pushWarnings: [{paths: ["migrations"], change: "added", title: "This push adds migrations", message: "Apply them once CI passes."}]}'
+render
+G add -A >/dev/null 2>&1
+G commit -q -m configured >/dev/null 2>&1
+G push -q origin main >/dev/null 2>&1
+mkdir -p "$REPO/migrations"
+printf 'select 1;\n' >"$REPO/migrations/001.sql"
+G add -A >/dev/null 2>&1
+G commit -q -m migration >/dev/null 2>&1
+out=$(G push origin main 2>&1)
+report 'a push of main adding a migration warns, naming the file and the next step' "$(printf '%s' "$out" | grep -q 'This push adds migrations' && printf '%s' "$out" | grep -q 'migrations/001.sql' && printf '%s' "$out" | grep -q 'Apply them once CI passes.' && echo yes || echo no)" "$out"
+report 'and the push still lands' "$([ "$(git --git-dir="$REMOTE" rev-parse refs/heads/main)" = "$(G rev-parse HEAD)" ] && echo yes || echo no)"
+report 'without a terminal the warning carries no colour codes' "$(printf '%s' "$out" | grep -q "$(printf '\033')" && echo no || echo yes)"
+report 'the hook names the orange it prints to a terminal' "$(grep -q '38;5;208m' "$REPO/.githooks/pre-push" && echo yes || echo no)"
+printf 'select 2;\n' >"$REPO/migrations/001.sql"
+G commit -q -am edited >/dev/null 2>&1
+out=$(G push origin main 2>&1)
+report 'an edit to an existing migration is not an added one' "$(printf '%s' "$out" | grep -q 'This push adds migrations' && echo no || echo yes)" "$out"
+G checkout -q -b topic >/dev/null 2>&1
+printf 'select 3;\n' >"$REPO/migrations/002.sql"
+G add -A >/dev/null 2>&1
+G commit -q -m topic >/dev/null 2>&1
+out=$(G push origin topic 2>&1)
+report 'a topic push does not warn: only main ships' "$(printf '%s' "$out" | grep -q 'This push adds migrations' && echo no || echo yes)" "$out"
+G checkout -q main >/dev/null 2>&1
+G merge -q --ff-only topic >/dev/null 2>&1
+out=$(G push --no-verify origin main 2>&1)
+report '--no-verify skips the warning' "$(printf '%s' "$out" | grep -q 'This push adds migrations' && echo no || echo yes)" "$out"
+G update-ref -d refs/remotes/origin/main >/dev/null 2>&1
+G commit -q --allow-empty -m 'no tracking ref' >/dev/null 2>&1
+out=$(G push origin main 2>&1)
+report 'without origin/main to compare against, the push goes through quietly' "$([ "$(git --git-dir="$REMOTE" rev-parse refs/heads/main)" = "$(G rev-parse HEAD)" ] && ! printf '%s' "$out" | grep -q 'This push adds' && echo yes || echo no)" "$out"
+G commit -q --allow-empty -m 'hook breaks' >/dev/null 2>&1
+out=$(cd "$REPO" && PATH="$SCRATCH/bin:$PATH" GIT_DIR=/nonexistent sh .githooks/pre-push origin "$REMOTE" </dev/null 2>&1)
+rc=$?
+report 'a hook that cannot even find its repository exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)" "exit $rc: $out"
+manifest '. + {pushWarnings: [{paths: [], change: "added", title: "x", message: "y"}]}'
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'a warning without paths is refused' "$(printf '%s' "$out" | grep -q 'manifest pushWarnings must be a list of warnings' && echo yes || echo no)" "$out"
+manifest 'del(.pushWarnings)'
+
+# Siblings: pinned by a person, cloned at their pins in CI.
+out=$(cd "$REPO" && sh .agents/siblings pin 2>&1)
+report 'pin refuses a commit no remote branch holds' "$(printf '%s' "$out" | grep -q 'which no remote branch holds' && [ ! -e "$REPO/siblings.lock" ] && echo yes || echo no)" "$out"
+S remote add origin "$REMOTES/sib"
+S push -q origin main
+printf 'wip\n' >>"$SIBLING/file"
+out=$(cd "$REPO" && sh .agents/siblings pin 2>&1)
+report 'pin refuses a sibling with uncommitted work' "$(printf '%s' "$out" | grep -q 'uncommitted or untracked files' && echo yes || echo no)" "$out"
+S checkout -q -- file
+out=$(cd "$REPO" && sh .agents/siblings pin 2>&1)
+report 'pin writes the pushed commit of each sibling' "$(grep -qx "sib $(S rev-parse HEAD)" "$REPO/siblings.lock" && echo yes || echo no)" "$out"
+report 'check passes on that lock' "$( (cd "$REPO" && sh .agents/siblings check) >/dev/null 2>&1 && echo yes || echo no)"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'apply --check accepts that lock' "$(printf '%s' "$out" | grep -q 'siblings.lock' && echo no || echo yes)" "$out"
+printf 'other 0123456789012345678901234567890123456789\n' >>"$REPO/siblings.lock"
+out=$(cd "$REPO" && sh .agents/siblings check 2>&1)
+report 'check refuses a lock pinning a repository that is not a sibling' "$(printf '%s' "$out" | grep -q 'pins other, which .agents/manifest.json does not list' && echo yes || echo no)" "$out"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'apply --check refuses it too' "$(printf '%s' "$out" | grep -q 'siblings.lock pins other' && echo yes || echo no)" "$out"
+(cd "$REPO" && sh .agents/siblings pin) >/dev/null 2>&1
+S commit -q --allow-empty -m 'unreleased work on a branch'
+S push -q origin main:refs/heads/try
+G add -A >/dev/null 2>&1
+G commit -q -m pinned >/dev/null 2>&1
+# CI: a fresh checkout of this repository alone, with Entire's helper on PATH.
+CI_HOME="$SCRATCH/ci"
+mkdir -p "$CI_HOME"
+git clone -q "$REPO" "$CI_HOME/repo"
+printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/git-remote-entire"
+chmod +x "$SCRATCH/bin/git-remote-entire"
+out=$(cd "$CI_HOME/repo" && PATH="$SCRATCH/bin:$PATH" sh .agents/siblings checkout 2>&1)
+report 'checkout needs the address of the project on Entire' "$(printf '%s' "$out" | grep -q 'ENTIRE_GIT_BASE is not set' && echo yes || echo no)" "$out"
+rm -rf "$CI_HOME/sib"
+out=$(cd "$CI_HOME/repo" && PATH="$SCRATCH/bin:$PATH" ENTIRE_GIT_BASE="$REMOTES" sh .agents/siblings checkout 2>&1)
+report 'checkout clones each sibling beside it, at its pin' "$([ "$(git -C "$CI_HOME/sib" rev-parse HEAD 2>/dev/null)" = "$(awk '$1 == "sib" { print $2 }' "$REPO/siblings.lock")" ] && echo yes || echo no)" "$out"
+out=$(cd "$CI_HOME/repo" && PATH="$SCRATCH/bin:$PATH" ENTIRE_GIT_BASE="$REMOTES" sh .agents/siblings checkout 2>&1)
+report 'checkout never overwrites a sibling already there' "$(printf '%s' "$out" | grep -q 'already exists' && echo yes || echo no)" "$out"
+# The token git hands Entire's helper: the job's own, unless CI holds one for the siblings.
+REAL_GIT=$(command -v git)
+cat >"$SCRATCH/bin/git" <<EOF
+#!/bin/sh
+[ "\$1" = clone ] && printf '%s\n' "\${ENTIRE_TOKEN:-}" >>"$SCRATCH/tokens"
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$SCRATCH/bin/git"
+for token in "" siblings; do
+  rm -rf "$CI_HOME/sib"
+  (cd "$CI_HOME/repo" && PATH="$SCRATCH/bin:$PATH" ENTIRE_GIT_BASE="$REMOTES" ENTIRE_TOKEN=job ENTIRE_SIBLINGS_TOKEN="$token" sh .agents/siblings checkout) >/dev/null 2>&1
+done
+rm -f "$SCRATCH/bin/git"
+report 'checkout clones with the job'"'"'s token, or the siblings'"'"' own when CI holds one' "$([ "$(tr '\n' ' ' <"$SCRATCH/tokens" 2>/dev/null)" = "job siblings " ] && echo yes || echo no)" "$(cat "$SCRATCH/tokens" 2>/dev/null)"
+rm -rf "$CI_HOME/sib"
+rm -f "$SCRATCH/bin/git-remote-entire"
+out=$(cd "$CI_HOME/repo" && PATH="$SCRATCH/bin:/usr/bin:/bin" ENTIRE_GIT_BASE="$REMOTES" sh .agents/siblings checkout 2>&1)
+report 'checkout names the install when Entire'"'"'s helper is missing' "$(printf '%s' "$out" | grep -q 'git-remote-entire is not installed' && echo yes || echo no)" "$out"
+S checkout -q try 2>/dev/null || S checkout -q -b try origin/try 2>/dev/null
+(cd "$REPO" && sh .agents/siblings pin sib) >/dev/null 2>&1
+report 'a pin may name an unreleased commit on any pushed branch' "$(grep -qx "sib $(S rev-parse HEAD)" "$REPO/siblings.lock" && echo yes || echo no)"
+manifest '. + {devSiblings: ["sib"]}'
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'a manifest still naming devSiblings is refused' "$(printf '%s' "$out" | grep -q 'manifest devSiblings is gone' && echo yes || echo no)" "$out"
+manifest 'del(.devSiblings) | del(.siblings)'
+render
+report 'without siblings there is no .agents/siblings, and a leftover lock is reported' "$([ ! -e "$REPO/.agents/siblings" ] && node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1 | grep -q 'siblings.lock exists, and .agents/manifest.json lists no siblings' && echo yes || echo no)"
+rm -f "$REPO/siblings.lock"
+
+printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n' >"$REPO/mise.toml"
+render
+report 'without a ci:quick task there is no pre-commit' "$([ ! -e "$REPO/.githooks/pre-commit" ] && [ -e "$REPO/.githooks/pre-push" ] && echo yes || echo no)"
+manifest '. + {ci: {prePush: ["true"]}}'
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'a manifest that still declares ci is refused' "$(printf '%s' "$out" | grep -q 'manifest ci is gone' && echo yes || echo no)" "$out"
+rm -rf "$SCRATCH"
+
+# The checks on scripts and requirements, each proved by a failure seeded on purpose.
+echo
+echo "apply.mjs: scripts, requirements and what stays private"
+SEED=$(mktemp -d)
+mkdir -p "$SEED/scripts" "$SEED/.agents"
+printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]}}\n' >"$SEED/.agents/manifest.json"
+printf '# seed\n' >"$SEED/AGENTS.md"
+printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n' >"$SEED/mise.toml"
+cat >"$SEED/scripts/unchecked.sh" <<'SH'
+#!/usr/bin/env bash
+# A comment naming docker is not using it.
+message="docker is named in a string"
+echo "run docker to see"
+node -e 1
+VALUE=1 npm ci
+result="$(jq -r . file)"
+SH
+cat >"$SEED/scripts/checked.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+# --help
+require_pinned make
+command -v curl >/dev/null
+make all
+curl -s https://example.com
+SH
+seed() { node "$ROOT/scripts/apply.mjs" --check "$SEED" 2>&1; }
+node "$ROOT/scripts/apply.mjs" "$SEED" >/dev/null 2>&1
+out=$(seed)
+report 'a script running unchecked CLIs fails, naming each' "$(printf '%s' "$out" | grep -q 'scripts/unchecked.sh runs .*node' && printf '%s' "$out" | grep -q 'unchecked.sh runs .*npm' && printf '%s' "$out" | grep -q 'unchecked.sh runs .*jq' && echo yes || echo no)" "$out"
+report 'a tool named only in a comment or a string does not count' "$(printf '%s' "$out" | grep -q 'unchecked.sh runs .*docker' && echo no || echo yes)" "$out"
+report 'a script that checks what it runs passes' "$(printf '%s' "$out" | grep -q 'scripts/checked.sh runs' && echo no || echo yes)" "$out"
+report 'a script without set -e fails' "$(printf '%s' "$out" | grep -q 'unchecked.sh has no `set -euo pipefail`' && echo yes || echo no)" "$out"
+report 'a script without --help fails' "$(printf '%s' "$out" | grep -q 'unchecked.sh does not answer --help' && echo yes || echo no)" "$out"
+report 'a repository without a README fails' "$(printf '%s' "$out" | grep -q 'README.md is missing' && echo yes || echo no)" "$out"
+report 'a repository with a gate and no lint task fails' "$(printf '%s' "$out" | grep -q 'no `lint` task' && echo yes || echo no)" "$out"
+report 'common.sh is rendered beside the scripts' "$(sh -n "$SEED/scripts/lib/common.sh" 2>/dev/null; grep -q 'require_pinned()' "$SEED/scripts/lib/common.sh" && echo yes || echo no)"
+printf '# seed\n\n## Requirements\n\n- make\n' >"$SEED/README.md"
+out=$(seed)
+report 'a README without the shared sections fails' "$(printf '%s' "$out" | grep -q 'no "## Setup" section' && printf '%s' "$out" | grep -q 'no "## Commands" section' && echo yes || echo no)" "$out"
+report 'a CLI a script checks must be in the Requirements' "$(printf '%s' "$out" | grep -q "Requirements does not name curl" && echo yes || echo no)" "$out"
+report 'a CLI the Requirements name passes' "$(printf '%s' "$out" | grep -q 'Requirements does not name make' && echo no || echo yes)" "$out"
+report 'a repository with a CI workflow and no Depot pin fails' "$(printf '%s' "$out" | grep -q 'mise.toml pins no depot' && echo yes || echo no)" "$out"
+printf 'min_version = "2026.9.15"\n\n[tools]\nnode = "%s"\ndepot = "0.0.1"\n\n[tasks.ci]\nrun = "true"\n' "$(jq -r .toolchain.node "$ROOT/workspace/baseline.json")" >"$SEED/mise.toml"
+out=$(seed)
+report 'a Node pin without npm fails, naming the npm to pin' "$(printf '%s' "$out" | grep -q 'pins node and no npm' && echo yes || echo no)" "$out"
+report 'a Depot pin other than the baseline fails' "$(printf '%s' "$out" | grep -q 'mise.toml pins depot 0.0.1' && echo yes || echo no)" "$out"
+
+# A public repository naming what a private manifest calls private. Runs from a scratch copy of
+# this repository's scripts, so the private manifest and the public one are both scratch.
+PUBLIC=$(mktemp -d)
+mkdir -p "$PUBLIC/ai/workspace" "$PUBLIC/ai/scripts/lib" "$PUBLIC/ai/mcp" "$PUBLIC/platform/.agents" "$PUBLIC/schemas/.agents"
+cp -R "$ROOT/scripts/." "$PUBLIC/ai/scripts/"
+cp -R "$ROOT/workspace/." "$PUBLIC/ai/workspace/"
+cp -R "$ROOT/mcp/." "$PUBLIC/ai/mcp/"
+cp -R "$ROOT/plugins" "$PUBLIC/ai/plugins"
+printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]},"privateTerms":["super-secret-host"]}\n' >"$PUBLIC/platform/.agents/manifest.json"
+printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]}}\n' >"$PUBLIC/schemas/.agents/manifest.json"
+printf '# public\n' >"$PUBLIC/schemas/AGENTS.md"
+printf 'reaches super-Secret-Host at night\n' >"$PUBLIC/schemas/notes.md"
+node "$PUBLIC/ai/scripts/apply.mjs" "$PUBLIC/schemas" >/dev/null 2>&1
+out=$(node "$PUBLIC/ai/scripts/apply.mjs" --check "$PUBLIC/schemas" 2>&1)
+report 'a public repository naming a private term fails, at its line' "$(printf '%s' "$out" | grep -q 'notes.md:1 names private infrastructure' && echo yes || echo no)" "$out"
+report 'the term comes from the private manifest, never this repository' "$(grep -rqs 'super-secret-host' "$ROOT/workspace" "$ROOT/scripts/apply.mjs" "$ROOT/scripts/lib" && echo no || echo yes)"
+rm -rf "$PUBLIC/platform"
+out=$(node "$PUBLIC/ai/scripts/apply.mjs" --check "$PUBLIC/schemas" 2>&1)
+report 'without a private checkout the check has nothing to read and passes' "$(printf '%s' "$out" | grep -q 'names private infrastructure' && echo no || echo yes)" "$out"
+rm -rf "$SEED" "$PUBLIC"
+
+# A clone's installer refuses to run anywhere else.
+NOGIT=$(mktemp -d)
+mkdir -p "$NOGIT/.agents"
+printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]}}\n' >"$NOGIT/.agents/manifest.json"
+printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n' >"$NOGIT/mise.toml"
+printf '# scratch\n' >"$NOGIT/AGENTS.md"
+node "$ROOT/scripts/apply.mjs" "$NOGIT" >/dev/null 2>&1
+out=$(cd "$NOGIT" && sh .githooks/install 2>&1)
+rc=$?
+report 'outside a git work tree install stops and says why' "$([ $rc -eq 1 ] && printf '%s' "$out" | grep -q 'Not in a git work tree' && echo yes || echo no)" "exit $rc: $out"
+rm -rf "$NOGIT"
+
+echo
+echo "apply.mjs: a standalone repository keeps nothing of Entire"
+SA="$SCRATCH/standalone/helix.ts"
+mkdir -p "$SA/.claude" "$SA/.entire"
+git init -q -b main "$SA"
+printf '{"enabled": true}\n' >"$SA/.entire/settings.json"
+printf '#!/bin/sh\n# Entire CLI hooks\n' >"$SA/.git/hooks/post-commit"
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"entire hooks claude-code stop"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo mine"}]}]}}\n' >"$SA/.claude/settings.local.json"
+node "$ROOT/scripts/apply.mjs" "$SA" >/dev/null 2>&1
+LOCAL="$SA/.claude/settings.local.json"
+report 'the overlay loses Entire'"'"'s hooks and keeps the others' "$(jq -e '.hooks | has("Stop") | not' "$LOCAL" >/dev/null && jq -e '.hooks.PreToolUse[0].hooks[0].command == "echo mine"' "$LOCAL" >/dev/null && echo yes || echo no)" "$(cat "$LOCAL")"
+report 'and enables neither Entire'"'"'s plugin nor its marketplace' "$(jq -e '(.enabledPlugins | keys | map(select(endswith("@entire-skills"))) | length) == 0 and ((.extraKnownMarketplaces // {}) | has("entire-skills") | not)' "$LOCAL" >/dev/null && echo yes || echo no)" "$(cat "$LOCAL")"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$SA" 2>&1)
+report '--check names what of Entire remains, and the uninstall' "$(printf '%s' "$out" | grep -q 'Entire is never used in a standalone repository, and .entire/, its git hooks remain: run `entire disable --uninstall --force`' && echo yes || echo no)" "$out"
+rm -rf "$SA/.entire" "$SA/.git/hooks/post-commit"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$SA" 2>&1)
+report 'without it, nothing about Entire is asked, least of all to enable it' "$(printf '%s' "$out" | grep -qi 'entire' && echo no || echo yes)" "$out"
+
+echo
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

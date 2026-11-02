@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "mountaya-kotlin",
+  "displayName": "Mountaya Kotlin",
+  "version": "1.3.0",
+  "description": "Kotlin conventions shared across Mountaya's Kotlin repositories: the official style guide, explicit API mode, coroutine and Flow discipline, no double-bang, and generated types over raw String.",
+  "author": {
+    "name": "Mountaya",
+    "url": "https://www.mountaya.com"
+  },
+  "homepage": "https://docs.mountaya.com/en/tools/ai-agents/",
+  "license": "MIT",
+  "keywords": [
+    "kotlin",
+    "gradle",
+    "coroutines",
+    "flow",
+    "conventions"
+  ],
+  "repository": "https://entire.com/et/mountaya/ai"
+}

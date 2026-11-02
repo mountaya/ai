@@ -1,0 +1,29 @@
+{
+  "description": "mountaya-core: SessionStart identity/context banner, and a PreToolUse(Bash) guard for the writes every Mountaya repository forbids.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-bash-guard.sh\"",
+            "statusMessage": "Validating bash...",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
