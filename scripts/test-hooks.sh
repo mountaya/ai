@@ -202,8 +202,9 @@ REMOTES="$SCRATCH/remotes"
 SIBLING="$SCRATCH/schemas"
 REMOTE="$REMOTES/repo.git"
 mkdir -p "$REMOTES" "$SCRATCH/bin"
-git init -q --bare "$REMOTE"
-git init -q --bare "$REMOTES/schemas"
+# Their HEAD is main whatever git's default branch is where this runs: a clone checks main out.
+git init -q --bare -b main "$REMOTE"
+git init -q --bare -b main "$REMOTES/schemas"
 git init -q -b main "$REPO"
 git init -q -b main "$SIBLING"
 mkdir -p "$REPO/.agents"
@@ -447,9 +448,10 @@ report 'a push of another branch publishes its commit and leaves main alone' "$(
 ci_clone() { rm -rf "$SCRATCH/ci" && mkdir -p "$SCRATCH/ci" && git clone -q "$REPO" "$SCRATCH/ci/repo"; }
 CI_HOME="$SCRATCH/ci"
 ci_clone
-out=$(cd "$CI_HOME/repo" && PATH="$SCRATCH/orasbin:$PATH" DEPOT_TOKEN=job-token sh .agents/siblings checkout 2>&1)
+# env -u: in Depot CI, where this suite runs too, every step's environment already holds DEPOT_TOKEN.
+out=$(cd "$CI_HOME/repo" && env -u SIBLINGS_REGISTRY PATH="$SCRATCH/orasbin:$PATH" DEPOT_TOKEN=job-token sh .agents/siblings checkout 2>&1)
 report 'checkout needs the address of the registry' "$(printf '%s' "$out" | grep -q 'SIBLINGS_REGISTRY is not set' && [ ! -e "$CI_HOME/schemas" ] && echo yes || echo no)" "$out"
-out=$(cd "$CI_HOME/repo" && PATH="$SCRATCH/orasbin:$PATH" SIBLINGS_REGISTRY=reg.example/siblings sh .agents/siblings checkout 2>&1)
+out=$(cd "$CI_HOME/repo" && env -u DEPOT_TOKEN PATH="$SCRATCH/orasbin:$PATH" SIBLINGS_REGISTRY=reg.example/siblings sh .agents/siblings checkout 2>&1)
 report 'checkout needs the token Depot CI injects' "$(printf '%s' "$out" | grep -q 'DEPOT_TOKEN is not set' && echo yes || echo no)" "$out"
 out=$(cd "$CI_HOME/repo" && bundles sh .agents/siblings checkout 2>&1)
 report 'checkout fetches each sibling beside it, at its pin, from its bundle' "$([ "$(git -C "$CI_HOME/schemas" rev-parse HEAD 2>/dev/null)" = "$A" ] && [ -z "$(git -C "$CI_HOME/schemas" status --porcelain 2>/dev/null)" ] && echo yes || echo no)" "$out"
