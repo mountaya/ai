@@ -249,7 +249,7 @@ printf 'sibling\n' >"$SIBLING/file"
 # The sibling is a repository of its own, which the generator renders the step that publishes it.
 mkdir -p "$SIBLING/.agents"
 printf '{ "plugins": [], "mcp": [], "permissions": { "deny": [], "allow": [] } }\n' >"$SIBLING/.agents/manifest.json"
-printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n' >"$SIBLING/mise.toml"
+printf 'min_version = "2026.9.15"\n\n[tools]\noras = "%s"\n\n[tasks.ci]\nrun = "true"\n' "$(jq -r .toolchain.oras "$ROOT/workspace/baseline.json")" >"$SIBLING/mise.toml"
 printf '# sibling\n' >"$SIBLING/AGENTS.md"
 node "$ROOT/scripts/apply.mjs" "$SIBLING" >/dev/null 2>&1
 S add -A && S commit -q -m sibling
@@ -365,6 +365,9 @@ report 'check passes on that lock' "$( (cd "$REPO" && sh .agents/siblings check)
 out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
 report 'apply --check accepts that lock' "$(printf '%s' "$out" | grep -q 'siblings.lock' && echo no || echo yes)" "$out"
 report 'and asks for the oras the bundles move with' "$(printf '%s' "$out" | grep -q 'mise.toml pins no oras, and this repository'"'"'s CI publishes or fetches sibling bundles' && echo yes || echo no)" "$out"
+awk -v v="$(jq -r .toolchain.oras "$ROOT/workspace/baseline.json")" '{ print } /^min_version/ { print ""; print "[tools]"; print "oras = \"" v "\"" }' "$REPO/mise.toml" >"$SCRATCH/mise.toml" && mv "$SCRATCH/mise.toml" "$REPO/mise.toml"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'pinned, it asks no more' "$(printf '%s' "$out" | grep -q 'pins no oras' && echo no || echo yes)" "$out"
 printf 'other 0123456789012345678901234567890123456789\n' >>"$REPO/siblings.lock"
 out=$(cd "$REPO" && sh .agents/siblings check 2>&1)
 report 'check refuses a lock pinning a repository that is not a sibling' "$(printf '%s' "$out" | grep -q 'pins other, which .agents/manifest.json does not list' && echo yes || echo no)" "$out"
@@ -389,6 +392,13 @@ mkdir -p "$SCRATCH/orasbin"
 cat >"$SCRATCH/orasbin/oras" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
+# As mise's shim does in CI: the version comes from a mise.toml in the directory it runs in, or above.
+dir=$PWD
+while [ "$dir" != / ] && ! grep -qs '^oras = ' "$dir/mise.toml"; do dir=$(dirname "$dir"); done
+if ! grep -qs '^oras = ' "$dir/mise.toml"; then
+  echo "mise ERROR No version is set for shim: oras" >&2
+  exit 1
+fi
 cmd=$1
 shift
 if [ "$cmd" = login ]; then

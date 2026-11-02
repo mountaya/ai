@@ -35,7 +35,11 @@ publish() {
   registry
   commit=$(git rev-parse HEAD)
   committed=$(git show -s --format=%ct HEAD)
-  work=$(mktemp -d)
+  # Inside the clone, never a temporary directory: oras runs from here, and mise's shim takes
+  # the version from the mise.toml of the directory it runs in.
+  work="$(git rev-parse --absolute-git-dir)/mountaya/siblings"
+  rm -rf "$work"
+  mkdir -p "$work"
   # HEAD and every branch the checkout fetched, so a reader can tell whether a commit is on main.
   git bundle create --quiet "$work/$self.bundle" HEAD --remotes
   (cd "$work" && oras push --artifact-type application/vnd.mountaya.sibling.v1 --annotation "org.opencontainers.image.revision=$commit" --annotation "com.mountaya.sibling.committed=$committed" "$SIBLINGS_REGISTRY/$self:$commit" "$self.bundle:application/x-git-bundle" >/dev/null)
