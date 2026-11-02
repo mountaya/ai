@@ -272,6 +272,63 @@ printf '#!/bin/sh\necho not ours\n' >"$REPO/.git/hooks/reference-transaction"
 report 'install leaves a reference-transaction hook it did not write' "$(grep -qs 'not ours' "$REPO/.git/hooks/reference-transaction" && echo yes || echo no)"
 rm -f "$REPO/.git/hooks/reference-transaction"
 
+# Entire and its Brain plugin chain pre-push, each moving aside what it finds, in whichever
+# order they ran: this hook goes at the end of their chain.
+H="$REPO/.git/hooks"
+CHAIN="$SCRATCH/chain.log"
+entire_hook() {
+  cat >"$1" <<EOF
+#!/bin/sh
+# Entire CLI hooks
+printf 'entire\n' >>"$CHAIN"
+if [ -x "\$(dirname "\$0")/pre-push.pre-entire" ]; then "\$(dirname "\$0")/pre-push.pre-entire" "\$@"; fi
+EOF
+  chmod +x "$1"
+}
+entire_unchained() { printf '#!/bin/sh\n# Entire CLI hooks\nentire hooks git pre-push "$1"\n' >"$1"; chmod +x "$1"; }
+brain_hook() {
+  cat >"$1" <<EOF
+#!/bin/sh
+# entire-brain push hook
+printf 'brain\n' >>"$CHAIN"
+if [ -x "\$0.pre-entire-brain" ]; then exec "\$0.pre-entire-brain" "\$@"; fi
+EOF
+  chmod +x "$1"
+}
+ours_at() { grep -qs 'mountaya-ai git hook' "$H/$1"; }
+rm -f "$H"/pre-push*
+brain_hook "$H/pre-push"
+entire_hook "$H/pre-push.pre-entire-brain"
+out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
+report 'Brain'"'"'s hook first, then Entire'"'"'s: it goes where Entire'"'"'s chains' "$(ours_at pre-push.pre-entire && grep -q 'entire-brain push hook' "$H/pre-push" && grep -q '# Entire CLI hooks' "$H/pre-push.pre-entire-brain" && echo yes || echo no)" "$out"
+rm -f "$H"/pre-push*
+brain_hook "$H/pre-push"
+entire_unchained "$H/pre-push.pre-entire-brain"
+out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
+report 'an Entire hook chaining nothing, past pre-push, is refused with the command that rewrites it' "$(printf '%s' "$out" | grep -q 'chaining nothing after it. Run `entire enable`' && ! ours_at pre-push.pre-entire && echo yes || echo no)" "$out"
+rm -f "$H"/pre-push*
+entire_hook "$H/pre-push"
+printf '#!/bin/sh\necho not ours\n' >"$H/pre-push.pre-entire"
+out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
+report 'a hook it did not write, in the chain, is refused' "$(printf '%s' "$out" | grep -q 'pre-push.pre-entire holds a hook this script did not write' && grep -q 'not ours' "$H/pre-push.pre-entire" && echo yes || echo no)" "$out"
+# As sdk-typescript had it: Entire's hook, then Brain's at pre-push.pre-entire, Entire's older copy
+# that nothing runs, and this hook set aside under a date. It stays installed: the pushes below run
+# through this chain, so their warnings prove this hook runs at its end.
+rm -f "$H"/pre-push*
+entire_hook "$H/pre-push"
+brain_hook "$H/pre-push.pre-entire"
+entire_unchained "$H/pre-push.pre-entire-brain"
+printf '#!/bin/sh\n# mountaya-ai git hook: installed by .githooks/install, runs .githooks/pre-push\n' >"$H/pre-push.pre-entire.20261102T140018Z"
+out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
+report 'Entire'"'"'s hook first, then Brain'"'"'s: it goes where Brain'"'"'s chains, and its stale copy goes' "$(ours_at pre-push.pre-entire.pre-entire-brain && [ ! -e "$H/pre-push.pre-entire.20261102T140018Z" ] && grep -q '# Entire CLI hooks' "$H/pre-push" && grep -q 'entire-brain push hook' "$H/pre-push.pre-entire" && [ -e "$H/pre-push.pre-entire-brain" ] && echo yes || echo no)" "$out"
+out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
+report 'run again, it changes nothing' "$(ours_at pre-push.pre-entire.pre-entire-brain && [ "$(ls "$H" | grep -c '^pre-push')" = 4 ] && echo yes || echo no)" "$(ls "$H")"
+: >"$CHAIN"
+(cd "$REPO" && "$H/pre-push" origin "$REMOTE" </dev/null) >/dev/null 2>&1
+report 'git runs Entire'"'"'s step, then Brain'"'"'s' "$([ "$(tr '\n' ' ' <"$CHAIN")" = 'entire brain ' ] && echo yes || echo no)" "$(cat "$CHAIN")"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report 'and the setup check finds this hook at the end of the chain' "$(printf '%s' "$out" | grep -q 'git hooks are not installed' && echo no || echo yes)" "$out"
+
 G add -A >/dev/null 2>&1
 G commit -q -m first >/dev/null 2>&1
 report 'a failing pre-commit check stops the commit' "$(G rev-parse -q --verify HEAD >/dev/null 2>&1 && echo no || echo yes)"

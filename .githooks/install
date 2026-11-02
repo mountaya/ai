@@ -7,7 +7,8 @@
 #
 # It never sets core.hooksPath. Entire keeps its own hooks in .git/hooks, chains
 # a hook it finds there as <hook>.pre-entire (its own runs first), and records
-# nothing once git looks for hooks anywhere else.
+# nothing once git looks for hooks anywhere else. Its Brain plugin chains pre-push
+# the same way, as <hook>.pre-entire-brain.
 set -eu
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '%s\n' 'Not in a git work tree: .githooks/install wires the hooks of a clone.' >&2; exit 1; }
 cd "$top"
@@ -53,16 +54,35 @@ done
 state="$(git rev-parse --git-common-dir)/mountaya"
 rm -rf "$state/ci" "$state/pushing" "$state/post-push.log"
 
-# Entire owns pre-push. Chained, this hook is its pre-push.pre-entire; otherwise it
-# takes the hook's place and runs Entire's step itself, and Entire chains it on
-# its next agent session or `entire enable`.
-if [ -f "$hooks/pre-push.pre-entire" ]; then
-  ours "$hooks/pre-push.pre-entire" || refuse "$hooks/pre-push.pre-entire"
-  stub pre-push "$hooks/pre-push.pre-entire"
-elif entires "$hooks/pre-push" && grep -q "pre-entire" "$hooks/pre-push"; then
-  stub pre-push "$hooks/pre-push.pre-entire"
-elif [ ! -f "$hooks/pre-push" ] || ours "$hooks/pre-push" || entires "$hooks/pre-push"; then
-  stub pre-push "$hooks/pre-push"
-else
-  refuse "$hooks/pre-push"
-fi
+# Entire owns pre-push, and its Brain plugin chains itself in too, each moving aside what
+# it finds, in whichever order they ran: Entire's hook runs pre-push.pre-entire beside it,
+# Brain's runs <itself>.pre-entire-brain. This hook goes at the end of that chain. With
+# nothing to chain it, it takes pre-push itself and runs Entire's step there, and Entire
+# chains it on its next agent session or `entire enable`.
+brains() { [ -f "$1" ] && grep -q '# entire-brain push hook' "$1"; }
+at="$hooks/pre-push"
+seen=" "
+while [ -f "$at" ] && ! ours "$at"; do
+  case "$seen" in *" $at "*) refuse "$at" ;; esac
+  seen="$seen$at "
+  if entires "$at" && grep -q "pre-push.pre-entire" "$at"; then
+    at="$hooks/pre-push.pre-entire"
+  elif brains "$at"; then
+    at="$at.pre-entire-brain"
+  elif entires "$at" && [ "$at" = "$hooks/pre-push" ]; then
+    break
+  elif entires "$at"; then
+    printf '%s is Entire'"'"'s hook, chaining nothing after it. Run `entire enable`, which rewrites it, then this again.\n' "$at" >&2
+    exit 1
+  else
+    refuse "$at"
+  fi
+done
+stub pre-push "$at"
+# Copies of this hook a rechaining left where nothing runs them any more.
+for old in "$hooks"/pre-push.*; do
+  if [ "$old" != "$at" ] && ours "$old"; then
+    rm -f "$old"
+    printf 'removed %s\n' "$old"
+  fi
+done

@@ -58,11 +58,23 @@ export function gitCommonDir(repo) {
 
 const contains = (file, text) => exists(file) && fs.readFileSync(file, "utf8").includes(text);
 
-// A hook of .githooks/ is installed when .git/hooks holds it, directly or chained
-// by Entire as <hook>.pre-entire.
+// A hook of .githooks/ is installed when git runs it: from .git/hooks directly, or at
+// the end of the chain Entire and its Brain plugin build, the way .githooks/install
+// places it. Entire's hook runs <hook>.pre-entire beside it; Brain's runs
+// <itself>.pre-entire-brain.
 export function hookInstalled(repo, hook) {
   const dir = path.join(gitCommonDir(repo), "hooks");
-  return [hook, `${hook}.pre-entire`].some((name) => contains(path.join(dir, name), HOOK_MARK));
+  const seen = new Set();
+  let name = hook;
+  while (exists(path.join(dir, name)) && !seen.has(name)) {
+    seen.add(name);
+    const text = fs.readFileSync(path.join(dir, name), "utf8");
+    if (text.includes(HOOK_MARK)) return true;
+    if (text.includes("# Entire CLI hooks") && text.includes(`${hook}.pre-entire`)) name = `${hook}.pre-entire`;
+    else if (text.includes("# entire-brain push hook")) name = `${name}.pre-entire-brain`;
+    else return false;
+  }
+  return false;
 }
 
 // The tasks a repository's mise.toml declares, by name. Three of them are the same in
