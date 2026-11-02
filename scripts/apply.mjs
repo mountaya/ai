@@ -1026,6 +1026,16 @@ function prePushHook(manifest) {
 // own: a job's token reaches only the repository it runs for.
 const siblingsOnEntire = (manifest) => (manifest.siblings ?? []).filter((name) => !onGithub(name));
 
+// The mise step of every workflow. The action hands mise `github.token` unless told
+// otherwise, and on Depot CI that is Entire's job token: GitHub's API refuses it (401), so
+// a tool installed from a GitHub release fails. MISE_GITHUB_TOKEN, a GitHub token CI may
+// hold, raises GitHub's rate limit; without it mise asks GitHub anonymously.
+const miseStep = [
+  "      - uses: jdx/mise-action@v2",
+  "        with:",
+  "          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}",
+];
+
 // .depot/workflows/ci.yml: the gate on every push. A repository that ships has its own
 // ship.yml, which calls this one first, so this one has no push trigger there.
 function ciWorkflow(manifest, tasks) {
@@ -1058,7 +1068,7 @@ function ciWorkflow(manifest, tasks) {
     "      - uses: actions/checkout@v4",
     "        with:",
     "          fetch-depth: 0",
-    "      - uses: jdx/mise-action@v2",
+    ...miseStep,
     ...(entire.length > 0
       ? [
           "      - name: Entire's git helper, which clones entire:// repositories",
