@@ -129,7 +129,7 @@ live, the git and Entire deny lists, tooling) and `mcp/servers.json`, then rende
 | `.entire/settings.json` | Session push (always, but never in a standalone repository), commit linking, telemetry and redaction |
 | `.agents/setup` | One command that sets a clone up, from Entire to the toolchain: `sh .agents/setup` (`--check` to report only). It runs `scripts/setup.mjs` from the `ai` checkout beside the repository, installs mise where `mise.toml` pins a toolchain, and runs the manifest's `setup` on it |
 | `.githooks/` | From `mise.toml`'s tasks: `pre-commit` (`mise run ci:quick`), `pre-push` (which never stops a push, and on a push of `main` warns about each of the manifest's `pushWarnings`), and `install`, which wires them beside Entire's own git hooks and which rendering runs when they are missing |
-| `.depot/workflows/ci.yml` | The gate on Depot CI, `mise run ci`, for every push to Entire. A repository that ships has its own `ship.yml`, which calls it first |
+| `.depot/workflows/ci.yml` | The gate on Depot CI, `mise run ci`, for every push to Entire: one job, or the parallel jobs the manifest's `ciJobs` splits it into. A repository that ships has its own `ship.yml`, which calls it first |
 | `.agents/siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`sh .agents/siblings pin`) and fetches them in CI; in a repository another one reads, publishes each pushed commit, in CI, as the git bundle those fetch (baseline `siblings`) |
 
 ```bash

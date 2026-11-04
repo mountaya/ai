@@ -520,7 +520,7 @@ function toolingBlock(repo, manifest, list) {
       ? [
           manifest.runner === "none"
             ? "- Pre-commit runs formatting and linting (`mise run ci:quick`). No CI runner can build this repository, so the gate (`mise run ci`: tests and the build) runs where you work: run it yourself before you report a change done."
-            : "- CI runs on Depot for every push to Entire (`.depot/workflows/ci.yml`): the gate, `mise run ci` (tests and the build), each job a check on the commit. Pre-commit runs formatting and linting (`mise run ci:quick`). Run the gate yourself before you report a change done. `depot ci run list` and `depot ci logs <run>` read CI's runs, and `depot ci run --workflow .depot/workflows/ci.yml` runs CI's own gate on your uncommitted changes.",
+            : `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): the gate, \`mise run ci\` (tests and the build)${splitGate(manifest)}, each job a check on the commit. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's own gate on your uncommitted changes.`,
         ]
       : []),
     ...((manifest.siblings ?? []).length > 0
@@ -672,7 +672,7 @@ function contributingBlock(repo, manifest, list) {
     const ci = tasks.ci && manifest.runner !== "none";
     const parts = [
       ci
-        ? "**CI runs on Depot.** Every push to Entire runs the gate, `mise run ci` (tests and the build), on Depot CI, and each job shows as a check on the commit in Entire. Run `depot login` once, and `depot ci run list` and `depot ci logs <run>` read its runs from your terminal; `depot ci run --workflow .depot/workflows/ci.yml` runs it on your uncommitted changes, without a push."
+        ? `**CI runs on Depot.** Every push to Entire runs the gate, \`mise run ci\` (tests and the build), on Depot CI${splitGate(manifest)}, and each job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push.`
         : "**The gate runs where you work.** No CI runner can build this repository, so run `mise run ci` (tests and the build) before you push.",
       ...((manifest.siblings ?? []).length > 0
         ? ["CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push: after pushing a sibling, `sh .agents/siblings pin` moves its pin, and a pin may name an unreleased commit on any branch."]
@@ -1035,6 +1035,9 @@ function prePushHook(manifest) {
 const siblingsOnEntire = (manifest) => (manifest.siblings ?? []).filter((name) => !onGithub(name));
 // Whether this repository's CI publishes its bundles: another repository reads it.
 const publishesBundles = (repo) => baseline.siblings.published.includes(path.basename(repo));
+// How the docs name a gate the manifest's `ciJobs` splits; nothing where it is one job.
+const splitGate = (manifest) =>
+  manifest.ciJobs ? `, split into jobs that run in parallel (${manifest.ciJobs.map((job) => `\`${job.name}\``).join(", ")})` : "";
 // What a step that reaches the bundles needs: the job's token, and where the bundles are.
 const bundleEnv = () => [
   "        env:",
@@ -1052,8 +1055,18 @@ const miseStep = [
   "          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}",
 ];
 
+// A step's `run:`. A command YAML reads back exactly as written stands plain after it: one
+// line that starts with a letter, holds no `: ` or ` #` and is no YAML keyword. Any other
+// is a literal block, which YAML takes as it is.
+function runStep(command) {
+  const plain = /^[A-Za-z](?:[^\n]*[^\s:])?$/.test(command) && !/:\s|\s#|\t/.test(command) && !/^(y|n|yes|no|true|false|on|off|null)$/i.test(command);
+  return plain ? [`        run: ${command}`] : ["        run: |", ...command.split("\n").map((line) => (line === "" ? "" : `          ${line}`))];
+}
+
 // .depot/workflows/ci.yml: the gate on every push. A repository that ships has its own
-// ship.yml, which calls this one first, so this one has no push trigger there.
+// ship.yml, which calls this one first, so this one has no push trigger there. Without
+// `ciJobs` the gate is one job, `gate`, running `mise run ci`; with it, one job per entry,
+// all in parallel.
 function ciWorkflow(repo, manifest, tasks) {
   const siblings = manifest.siblings ?? [];
   const entire = siblingsOnEntire(manifest);
@@ -1061,13 +1074,59 @@ function ciWorkflow(repo, manifest, tasks) {
   const secrets = manifest.ciSecrets ?? [];
   const setup = [...(manifest.setup ?? []), ...(manifest.ciSetup ?? [])];
   const secretEnv = secrets.map((name) => `          ${name}: \${{ secrets.${name} }}`);
+  const split = manifest.ciJobs !== undefined;
+  const jobs = manifest.ciJobs ?? [{ name: "gate", run: "mise run ci" }];
+  const job = (entry, index) => {
+    const commands = entry.setup ?? setup;
+    return [
+      `  ${entry.name}:`,
+      `    runs-on: ${entry.runner ?? manifest.runner ?? "depot-ubuntu-24.04"}`,
+      "    timeout-minutes: 90",
+      "    # Every step, setup included, runs as CI: a check that tolerates a missing input on a laptop insists here.",
+      "    env:",
+      '      CI: "true"',
+      "    steps:",
+      "      - uses: actions/checkout@v4",
+      "        with:",
+      "          fetch-depth: 0",
+      ...miseStep,
+      // Before the gate, so a commit whose own gate fails can still be pinned and tried
+      // elsewhere, and in the first job alone, so a commit is published once.
+      ...(publishes && index === 0
+        ? ["      - name: This commit, as the bundle the repositories that read this one fetch", "        run: sh .agents/siblings publish", ...bundleEnv()]
+        : []),
+      ...(siblings.length > 0
+        ? ["      - name: Siblings, at the commits siblings.lock pins", "        run: sh .agents/siblings checkout", ...(entire.length > 0 ? bundleEnv() : [])]
+        : []),
+      ...(commands.length > 0
+        ? ["      - name: Setup", "        run: |", ...commands.map((command) => `          ${command}`), ...(secretEnv.length > 0 ? ["        env:", ...secretEnv] : [])]
+        : []),
+      "      - name: Gate",
+      ...runStep(entry.run),
+      ...(secretEnv.length > 0 ? ["        env:", ...secretEnv] : []),
+    ];
+  };
   return [
     `# ${GENERATED}`,
     "#",
-    "# The gate, `mise run ci` (tests and the build), on Depot CI. Each job's result shows as a",
-    "# check on the commit in Entire. Pre-commit runs `mise run ci:quick` where the commit is made.",
+    ...(split
+      ? [
+          `# The gate on Depot CI, as ${jobs.length === 1 ? "one job, a check" : `${jobs.length} jobs that run in parallel, each a check`} on the commit in Entire.`,
+          `# ${jobs.length === 1 ? "It runs" : "Together they run"} what \`mise run ci\` (tests and the build) runs locally. Pre-commit runs`,
+          "# `mise run ci:quick` where the commit is made.",
+        ]
+      : [
+          "# The gate, `mise run ci` (tests and the build), on Depot CI. Each job's result shows as a",
+          "# check on the commit in Entire. Pre-commit runs `mise run ci:quick` where the commit is made.",
+        ]),
     ...(tasks.deploy ? ["# .depot/workflows/ship.yml calls this before it ships, so it has no push trigger of its own."] : []),
-    ...(publishes ? ["# Every pushed commit is published as a git bundle, which the repositories that read this one fetch."] : []),
+    ...(publishes
+      ? [
+          split
+            ? `# Every pushed commit is published as a git bundle, by the \`${jobs[0].name}\` job alone, which the repositories that read this one fetch.`
+            : "# Every pushed commit is published as a git bundle, which the repositories that read this one fetch.",
+        ]
+      : []),
     ...(siblings.length > 0 ? ["# The repositories the gate reads beside this one are fetched at the commits siblings.lock pins."] : []),
     "name: ci",
     "on:",
@@ -1076,28 +1135,7 @@ function ciWorkflow(repo, manifest, tasks) {
     "permissions:",
     "  contents: read",
     "jobs:",
-    "  gate:",
-    `    runs-on: ${manifest.runner ?? "depot-ubuntu-24.04"}`,
-    "    timeout-minutes: 90",
-    "    # Every step, setup included, runs as CI: a check that tolerates a missing input on a laptop insists here.",
-    "    env:",
-    '      CI: "true"',
-    "    steps:",
-    "      - uses: actions/checkout@v4",
-    "        with:",
-    "          fetch-depth: 0",
-    ...miseStep,
-    // Before the gate, so a commit whose own gate fails can still be pinned and tried elsewhere.
-    ...(publishes ? ["      - name: This commit, as the bundle the repositories that read this one fetch", "        run: sh .agents/siblings publish", ...bundleEnv()] : []),
-    ...(siblings.length > 0
-      ? ["      - name: Siblings, at the commits siblings.lock pins", "        run: sh .agents/siblings checkout", ...(entire.length > 0 ? bundleEnv() : [])]
-      : []),
-    ...(setup.length > 0
-      ? ["      - name: Setup", "        run: |", ...setup.map((command) => `          ${command}`), ...(secretEnv.length > 0 ? ["        env:", ...secretEnv] : [])]
-      : []),
-    "      - name: Gate",
-    "        run: mise run ci",
-    ...(secretEnv.length > 0 ? ["        env:", ...secretEnv] : []),
+    ...jobs.flatMap(job),
     "",
   ].join("\n");
 }
@@ -1689,6 +1727,35 @@ function checkSetupKeys(repo, manifest) {
   }
   list("ciSetup", (command) => typeof command === "string", "shell commands");
   list("ciSecrets", (name) => typeof name === "string" && /^[A-Z][A-Z0-9_]*$/.test(name), "environment variable names");
+  // The gate split into jobs Depot CI runs in parallel, each a check on the commit: what each
+  // runs in place of `mise run ci`, and, where it differs, its own setup and runner.
+  if (manifest.ciJobs !== undefined) {
+    if (!Array.isArray(manifest.ciJobs) || manifest.ciJobs.length === 0) {
+      throw new Error("manifest ciJobs must be a non-empty list of jobs, each with a name and the command it runs");
+    }
+    if (manifest.runner === "none") throw new Error('manifest ciJobs splits the CI gate into jobs, and runner "none" renders no CI: drop ciJobs, or name a Depot runner');
+    if (!gateTasks(repo).ci) throw new Error("manifest ciJobs splits the CI gate into jobs, and mise.toml has no `ci` task, so no CI is rendered: add the task, or drop ciJobs");
+    const names = new Set();
+    manifest.ciJobs.forEach((job, index) => {
+      const at = `manifest ciJobs[${index}]`;
+      if (!job || typeof job !== "object" || Array.isArray(job)) throw new Error(`${at} must be a job: an object with a name and the command it runs`);
+      const unknown = Object.keys(job).find((key) => !["name", "run", "setup", "runner"].includes(key));
+      if (unknown !== undefined) throw new Error(`${at} has an unknown key "${unknown}": a job takes name, run, setup and runner`);
+      if (!(typeof job.name === "string" && /^[a-z][a-z0-9-]*$/.test(job.name))) {
+        throw new Error(`${at} name must be a job id: a lowercase letter, then lowercase letters, digits and hyphens`);
+      }
+      if (names.has(job.name)) throw new Error(`manifest ciJobs names the job "${job.name}" twice: each job has a name of its own`);
+      names.add(job.name);
+      if (!(typeof job.run === "string" && job.run.trim() !== "")) throw new Error(`${at} run must be a shell command: what the job runs in place of \`mise run ci\``);
+      if (job.setup !== undefined && !(Array.isArray(job.setup) && job.setup.every((command) => typeof command === "string"))) {
+        throw new Error(`${at} setup must be a list of shell commands`);
+      }
+      if (job.runner === "none") throw new Error(`${at} runner cannot be "none": every job runs on Depot CI, so drop the job instead`);
+      if (job.runner !== undefined && !(typeof job.runner === "string" && /^depot-ubuntu-[\w.-]+$/.test(job.runner))) {
+        throw new Error(`${at} runner must be a Depot CI label (depot-ubuntu-24.04, depot-ubuntu-24.04-8 and so on)`);
+      }
+    });
+  }
   // What a push of main ships without waiting for a person, which pre-push warns about.
   list(
     "pushWarnings",
@@ -1710,8 +1777,7 @@ function checkSetupKeys(repo, manifest) {
   }
 }
 
-function setupFile(repo, manifest) {
-  checkSetupKeys(repo, manifest);
+function setupFile(repo) {
   emit(repo, ".agents/setup", setupStub(repo));
 }
 
@@ -2030,8 +2096,10 @@ function apply(repo) {
     remove(repo, ".codex/config.toml");
   }
   for (const relative of [".cursor", ".codex"]) removeEmptyDir(repo, relative);
+  // Before the hooks and CI are rendered from them, so a manifest that is refused renders neither.
+  checkSetupKeys(repo, manifest);
   githooks(repo, manifest);
-  setupFile(repo, manifest);
+  setupFile(repo);
   commonScripts(repo);
   linkedSkills(repo, manifest);
   links(repo);
