@@ -243,7 +243,9 @@ manifest() { jq "$1" "$REPO/.agents/manifest.json" >"$SCRATCH/manifest.json" && 
 # apply.mjs reports problems here (no Entire, hooks not yet installed): only the files matter.
 render() { node "$ROOT/scripts/apply.mjs" "$REPO" >/dev/null 2>&1; }
 render
-G() { PATH="$SCRATCH/bin:$PATH" git -C "$REPO" -c user.name=test -c user.email=test@example.com "$@"; }
+# The sibling moves only by hand in this flow, so its commits leave the pin where it is. Pre-commit's
+# own pinning is driven in the section after this one.
+G() { PATH="$SCRATCH/bin:$PATH" SIBLINGS_ALLOW_DRIFT=schemas git -C "$REPO" -c user.name=test -c user.email=test@example.com "$@"; }
 S() { git -C "$SIBLING" -c user.name=test -c user.email=test@example.com "$@"; }
 gates() { grep -c '^mise run ci$' "$SCRATCH/mise.log" 2>/dev/null || true; }
 printf 'sibling\n' >"$SIBLING/file"
@@ -311,8 +313,8 @@ entire_hook "$H/pre-push"
 printf '#!/bin/sh\necho not ours\n' >"$H/pre-push.pre-entire"
 out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
 report 'a hook it did not write, in the chain, is refused' "$(printf '%s' "$out" | grep -q 'pre-push.pre-entire holds a hook this script did not write' && grep -q 'not ours' "$H/pre-push.pre-entire" && echo yes || echo no)" "$out"
-# As sdk-typescript had it: Entire's hook, then Brain's at pre-push.pre-entire, Entire's older copy
-# that nothing runs, and this hook set aside under a date. It stays installed: the pushes below run
+# As a clone had it: Entire's hook, then Brain's at pre-push.pre-entire, Entire's older copy that
+# nothing runs, and this hook set aside under a date. It stays installed: the pushes below run
 # through this chain, so their warnings prove this hook runs at its end.
 rm -f "$H"/pre-push*
 entire_hook "$H/pre-push"
@@ -320,9 +322,18 @@ brain_hook "$H/pre-push.pre-entire"
 entire_unchained "$H/pre-push.pre-entire-brain"
 printf '#!/bin/sh\n# mountaya-ai git hook: installed by .githooks/install, runs .githooks/pre-push\n' >"$H/pre-push.pre-entire.20261102T140018Z"
 out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
-report 'Entire'"'"'s hook first, then Brain'"'"'s: it goes where Brain'"'"'s chains, and its stale copy goes' "$(ours_at pre-push.pre-entire.pre-entire-brain && [ ! -e "$H/pre-push.pre-entire.20261102T140018Z" ] && grep -q '# Entire CLI hooks' "$H/pre-push" && grep -q 'entire-brain push hook' "$H/pre-push.pre-entire" && [ -e "$H/pre-push.pre-entire-brain" ] && echo yes || echo no)" "$out"
+report 'Entire'"'"'s hook first, then Brain'"'"'s: it goes where Brain'"'"'s chains, and its stale copy goes' "$(ours_at pre-push.pre-entire.pre-entire-brain && [ ! -e "$H/pre-push.pre-entire.20261102T140018Z" ] && grep -q '# Entire CLI hooks' "$H/pre-push" && grep -q 'entire-brain push hook' "$H/pre-push.pre-entire" && echo yes || echo no)" "$out"
+report 'and so does the copy of Entire'"'"'s hook nothing chains any more' "$([ ! -e "$H/pre-push.pre-entire-brain" ] && printf '%s' "$out" | grep -q 'removed .*/pre-push.pre-entire-brain$' && echo yes || echo no)" "$out"
 out=$( (cd "$REPO" && sh .githooks/install) 2>&1)
-report 'run again, it changes nothing' "$(ours_at pre-push.pre-entire.pre-entire-brain && [ "$(ls "$H" | grep -c '^pre-push')" = 4 ] && echo yes || echo no)" "$(ls "$H")"
+report 'run again, it changes nothing' "$(ours_at pre-push.pre-entire.pre-entire-brain && [ "$(ls "$H" | grep -c '^pre-push')" = 3 ] && ! printf '%s' "$out" | grep -q '^removed' && echo yes || echo no)" "$(ls "$H"; printf '%s' "$out")"
+# Brain's hook nothing chains goes too; a hook none of them wrote stays, wherever it sits.
+brain_hook "$H/pre-push.pre-entire.orphan"
+printf '#!/bin/sh\necho not ours\n' >"$H/pre-push.local"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
+report '--check reports a hook of the chain nothing runs, and only that one' "$(printf '%s' "$out" | grep -q 'keeps pre-push hooks nothing runs any more (pre-push.pre-entire.orphan)' && echo yes || echo no)" "$out"
+render
+report 'rendering removes it, and keeps the hook it did not write' "$([ ! -e "$H/pre-push.pre-entire.orphan" ] && grep -qs 'not ours' "$H/pre-push.local" && ours_at pre-push.pre-entire.pre-entire-brain && echo yes || echo no)" "$(ls "$H")"
+rm -f "$H/pre-push.local"
 : >"$CHAIN"
 (cd "$REPO" && "$H/pre-push" origin "$REMOTE" </dev/null) >/dev/null 2>&1
 report 'git runs Entire'"'"'s step, then Brain'"'"'s' "$([ "$(tr '\n' ' ' <"$CHAIN")" = 'entire brain ' ] && echo yes || echo no)" "$(cat "$CHAIN")"
@@ -416,13 +427,31 @@ cp "$SCRATCH/mise.default.toml" "$REPO/mise.toml"
 cp "$SCRATCH/manifest.default.json" "$REPO/.agents/manifest.json"
 render
 report 'without ciJobs again, ci.yml is byte for byte the one job it was' "$(cmp -s "$WF" "$SCRATCH/ci.default.yml" && echo yes || echo no)" "$(diff "$SCRATCH/ci.default.yml" "$WF")"
+# Where no runner can build the repository, nothing rendered says a CI run happens: the gate
+# runs where you work, and the siblings are read as they are checked out beside it.
+PROSE=(AGENTS.md CONTRIBUTING.md .agents/README.md .githooks/pre-commit .githooks/pre-push .githooks/install .agents/siblings)
+# snapshot <dir>: those files as the repository holds them now.
+snapshot() { for f in "${PROSE[@]}"; do mkdir -p "$1/$(dirname "$f")" && cp "$REPO/$f" "$1/$f"; done; }
+snapshot "$SCRATCH/depot"
+# A claim that CI runs, builds, tests, fetches or publishes something, or a workflow file to read.
+CI_CLAIM='CI (builds|runs |tests|could|cannot|publishes)|in CI|\.depot/workflows'
+ci_claims() { (cd "$1" && grep -nE "$CI_CLAIM" "${PROSE[@]}"); }
+report 'with a Depot runner, the rendered prose describes its CI run' "$([ -n "$(ci_claims "$REPO")" ] && echo yes || echo no)"
 manifest '. + {runner: "none"}'
 render
 report 'runner "none" renders no workflow' "$([ ! -e "$WF" ] && [ ! -e "$REPO/.depot" ] && echo yes || echo no)"
+report 'runner "none": no rendered file claims a CI run' "$([ -z "$(ci_claims "$REPO")" ] && echo yes || echo no)" "$(ci_claims "$REPO")"
+report 'runner "none": AGENTS.md and CONTRIBUTING.md say the gate runs where you work and read the siblings as checked out' "$(grep -qF 'so the gate (`mise run ci`: tests and the build) runs where you work' "$REPO/AGENTS.md" && grep -qF -- '- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin.' "$REPO/AGENTS.md" && grep -qF '**The gate runs where you work.** No CI runner can build this repository' "$REPO/CONTRIBUTING.md" && grep -qF 'The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin' "$REPO/CONTRIBUTING.md" && grep -qF 'Nothing runs the gate after a push, so run `mise run ci` on what you merge before you merge it.' "$REPO/CONTRIBUTING.md" && echo yes || echo no)" "$(cat "$REPO/AGENTS.md" "$REPO/CONTRIBUTING.md")"
+report 'runner "none": .agents/README.md and the hooks say no CI runner builds the repository' "$(grep -qF 'and that no CI runner can build this repository' "$REPO/.agents/README.md" && grep -qF '| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one' "$REPO/.agents/README.md" && grep -qF 'which no CI runner can run here' "$REPO/.githooks/pre-commit" && grep -qF 'No CI runner can build this repository' "$REPO/.githooks/pre-push" && grep -qF 'Nothing runs the gate after a push any more' "$REPO/.githooks/install" && echo yes || echo no)" "$(cat "$REPO/.agents/README.md")"
+out=$(cd "$REPO" && sh .agents/siblings checkout 2>&1)
+report 'runner "none": .agents/siblings pins and checks, and has no checkout, which only CI ran' "$(printf '%s' "$out" | grep -qF 'Usage: sh .agents/siblings pin [<repository>...] | check' && ! grep -qE 'checkout|DEPOT_TOKEN|oras' "$REPO/.agents/siblings" && echo yes || echo no)" "$out"
 manifest '. + {runner: "a laptop"}'
 out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
 report 'a runner that is not a Depot label is refused' "$(printf '%s' "$out" | grep -q 'manifest runner must be a Depot CI label' && echo yes || echo no)" "$out"
 manifest 'del(.runner)'
+render
+snapshot "$SCRATCH/depot-again"
+report 'with a Depot runner again, every one of those files is byte for byte what it was' "$(diff -r "$SCRATCH/depot" "$SCRATCH/depot-again" >/dev/null && echo yes || echo no)" "$(diff -r "$SCRATCH/depot" "$SCRATCH/depot-again")"
 printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n\n[tasks."ci:quick"]\nrun = "test -f ok"\n\n[tasks.lint]\nrun = "true"\n\n[tasks.deploy]\nrun = "true"\n' >"$REPO/mise.toml"
 render
 report 'where a deploy task exists, ci.yml is called by ship.yml and has no push trigger' "$(grep -q '^  workflow_call: {}' "$WF" && ! grep -q '^  push:' "$WF" && echo yes || echo no)" "$(cat "$WF")"
@@ -588,8 +617,8 @@ S push -q origin try
 (cd "$REPO" && sh .agents/siblings pin schemas) >/dev/null 2>&1
 G commit -q -am 'pin a commit not yet published' >/dev/null 2>&1
 ci_clone
-out=$(cd "$CI_HOME/repo" && bundles sh .agents/siblings checkout 2>&1)
-report 'a pinned commit with no bundle yet names the run to wait for' "$(printf '%s' "$out" | grep -q "The registry holds no bundle of schemas at $(S rev-parse HEAD)" && printf '%s' "$out" | grep -q 'publishes one for every pushed commit' && echo yes || echo no)" "$out"
+out=$(cd "$CI_HOME/repo" && bundles env SIBLINGS_WAIT_SECONDS=0 sh .agents/siblings checkout 2>&1)
+report 'a pinned commit with no bundle yet says to re-run its CI on it, or re-pin' "$(printf '%s' "$out" | grep -q "The registry holds no bundle of schemas at $(S rev-parse HEAD)\." && printf '%s' "$out" | grep -qF "re-run its CI on $(S rev-parse HEAD), or re-pin schemas" && ! printf '%s' "$out" | grep -q 'waiting' && echo yes || echo no)" "$out"
 # main rewritten. The commit main was is still on a branch, so the two histories diverge, and
 # the newer commit time tells.
 S push -q origin "$B:refs/heads/keep"
@@ -623,6 +652,443 @@ manifest '. + {ci: {prePush: ["true"]}}'
 out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
 report 'a manifest that still declares ci is refused' "$(printf '%s' "$out" | grep -q 'manifest ci is gone' && echo yes || echo no)" "$out"
 rm -rf "$SCRATCH"
+
+# siblings.lock is what was tested: pre-commit pins each sibling whose HEAD moved and stages the
+# lock, pre-push stops a push carrying a pin CI could never fetch, status says where each pin
+# stands, and CI's checkout waits for a bundle not published yet. A consumer reads two siblings,
+# each with a bare remote. A sibling's origin names it on Entire, as a clone's does, and pushes to
+# its bare remote. A fake depot answers from $FAKES/runs, one "<commit> <status>" line per run, and
+# fails as a machine not logged in would while $FAKES/logged-out exists.
+echo
+echo "apply.mjs: siblings.lock pins what was tested"
+FAKES=$(mktemp -d)
+export FAKES
+CONS="$FAKES/consumer"
+mkdir -p "$FAKES/remotes" "$FAKES/bin" "$FAKES/orasbin" "$FAKES/sleepbin" "$FAKES/bundles"
+cat >"$FAKES/bin/mise" <<'FAKE'
+#!/bin/sh
+case "$1 ${2:-}" in "run ci:quick") exit 0 ;; esac
+exit 1
+FAKE
+cat >"$FAKES/bin/depot" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKES/depot.log"
+if [ -e "$FAKES/logged-out" ]; then echo 'missing API token, please run `depot login`' >&2; exit 1; fi
+repo=""
+sha=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in --repo) repo=$2; shift ;; --sha) sha=$2; shift ;; esac
+  shift
+done
+# Every run on the commit, the latest first, as depot lists them: over many lines, or on one
+# while $FAKES/compact exists. The latest is run_<commit>, an earlier one run_<commit>_<n>.
+statuses=$(awk -v s="$sha" '$1 == s { r[n++] = $2 } END { for (i = n - 1; i >= 0; i--) print r[i] }' "$FAKES/runs" 2>/dev/null)
+if [ -z "$statuses" ]; then echo null; exit 0; fi
+short=$(printf '%s' "$sha" | cut -c1-7)
+n=0
+{
+  printf '['
+  for status in $statuses; do
+    id="run_$short"
+    [ "$n" -eq 0 ] || { id="run_${short}_$n"; printf ','; }
+    printf '{"run_id": "%s", "repo": "%s", "sha": "%s", "status": "%s", "created_at": "2026-11-04T00:00:0%sZ"}' "$id" "$repo" "$sha" "$status" "$n"
+    n=$((n + 1))
+  done
+  printf ']\n'
+} | if [ -e "$FAKES/compact" ]; then cat; else awk '{ gsub(/\[\{/, "[\n  {\n    "); gsub(/\}\]/, "\n  }\n]"); gsub(/\},\{/, "\n  },\n  {\n    "); gsub(/", "/, "\",\n    \""); print }'; fi
+FAKE
+chmod +x "$FAKES/bin/mise" "$FAKES/bin/depot"
+: >"$FAKES/runs"
+# ran <commit> <status>: the sibling's CI has a run on <commit>, the latest one.
+ran() { printf '%s %s\n' "$1" "$2" >>"$FAKES/runs"; }
+short7() { printf '%s' "$1" | cut -c1-7; }
+# X <sibling> <git args>: git in a sibling, as its author.
+X() { sibling=$1; shift; git -C "$FAKES/$sibling" -c user.name=test -c user.email=test@example.com "$@"; }
+# advance <sibling> <subject> [push]: a commit in the sibling, pushed when asked.
+advance() { X "$1" commit -q --allow-empty -m "$2" && if [ "${3:-}" = push ]; then X "$1" push -q origin HEAD 2>/dev/null; fi; }
+# C <git args>: git in the consumer, its hooks on the fake mise and depot.
+C() { PATH="$FAKES/bin:$PATH" git -C "$CONS" -c user.name=test -c user.email=test@example.com "$@"; }
+# pins <commit>: the siblings.lock that commit holds.
+pins() { C show "$1:siblings.lock" 2>/dev/null; }
+# siblings_sh <args>: .agents/siblings in the consumer, on the fake depot.
+siblings_sh() { (cd "$CONS" && PATH="$FAKES/bin:$PATH" sh .agents/siblings "$@" 2>&1); }
+for name in schemas ai; do
+  git init -q --bare -b main "$FAKES/remotes/$name.git"
+  git init -q -b main "$FAKES/$name"
+  X "$name" remote add origin "entire://forge.example/et/acme/$name"
+  X "$name" remote set-url --push origin "$FAKES/remotes/$name.git"
+done
+git init -q --bare -b main "$FAKES/remotes/consumer.git"
+git init -q -b main "$CONS"
+mkdir -p "$CONS/.agents"
+cat >"$CONS/.agents/manifest.json" <<'JSON'
+{
+  "plugins": [],
+  "mcp": [],
+  "permissions": { "deny": [], "allow": [] },
+  "siblings": ["schemas", "ai"],
+  "pushWarnings": [{ "paths": ["migrations"], "change": "added", "title": "This push adds migrations", "message": "Apply them once CI passes." }]
+}
+JSON
+printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n\n[tasks."ci:quick"]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n' >"$CONS/mise.toml"
+printf '# consumer\n' >"$CONS/AGENTS.md"
+node "$ROOT/scripts/apply.mjs" "$CONS" >/dev/null 2>&1
+C remote add origin "$FAKES/remotes/consumer.git"
+advance schemas 'schemas: first' push
+advance ai 'ai: first' push
+S1=$(X schemas rev-parse HEAD)
+A1=$(X ai rev-parse HEAD)
+
+printf 'one\n' >"$CONS/file"
+C add -A
+out=$(C commit -q -m first 2>&1)
+report 'the first commit pins each sibling at its HEAD and commits siblings.lock' "$(pins HEAD | grep -qx "schemas $S1" && pins HEAD | grep -qx "ai $A1" && [ -z "$(C status --porcelain)" ] && echo yes || echo no)" "$out"
+
+advance schemas 'schemas: add the trails' push
+advance schemas 'schemas: name the trails' push
+S2=$(X schemas rev-parse HEAD)
+printf 'two\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m second 2>&1)
+report 'git commit re-pins only the sibling whose HEAD moved, staged with the change' "$(pins HEAD | grep -qx "schemas $S2" && pins HEAD | grep -qx "ai $A1" && [ "$(C log -1 --format=%s)" = second ] && [ -z "$(C status --porcelain)" ] && echo yes || echo no)" "$out"
+report 'and prints the move with the subjects it moves over' "$(printf '%s' "$out" | grep -qF "siblings.lock: schemas $(short7 "$S1") -> $(short7 "$S2"), 2 commits forward:" && printf '%s' "$out" | grep -q 'schemas: add the trails' && printf '%s' "$out" | grep -q 'schemas: name the trails' && ! printf '%s' "$out" | grep -q 'siblings.lock: ai' && echo yes || echo no)" "$out"
+
+printf 'wip\n' >"$FAKES/ai/wip"
+printf 'three\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m unmoved 2>&1)
+report 'a sibling with uncommitted work whose HEAD has not moved stops nothing' "$([ "$(C log -1 --format=%s)" = unmoved ] && echo yes || echo no)" "$out"
+rm -f "$FAKES/ai/wip"
+
+advance schemas 'schemas: third' push
+printf 'wip\n' >"$FAKES/schemas/wip"
+printf 'four\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m blocked 2>&1)
+report 'a moved sibling with uncommitted work stops the commit, saying what to do' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q '../schemas has uncommitted or untracked files' && printf '%s' "$out" | grep -qF 'SIBLINGS_ALLOW_DRIFT=schemas git commit' && printf '%s' "$out" | grep -q 'so nothing was committed' && echo yes || echo no)" "$out"
+rm -f "$FAKES/schemas/wip"
+advance schemas 'schemas: not pushed'
+out=$(C commit -q -m blocked 2>&1)
+report 'a moved sibling whose HEAD no remote branch holds stops the commit, naming the push' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q 'which no remote branch holds, so CI could never fetch it' && printf '%s' "$out" | grep -qF 'git -C ../schemas push origin main' && echo yes || echo no)" "$out"
+out=$(SIBLINGS_ALLOW_DRIFT='ai, schemas' C commit -q -m drifted 2>&1)
+report 'SIBLINGS_ALLOW_DRIFT, comma or space separated, leaves the pin where it is and says so' "$([ "$(C log -1 --format=%s)" = drifted ] && pins HEAD | grep -qx "schemas $S2" && printf '%s' "$out" | grep -q '^SIBLINGS_ALLOW_DRIFT: ../schemas is at' && echo yes || echo no)" "$out"
+out=$(SIBLINGS_ALLOW_DRIFT=schemaz C commit -q --allow-empty -m typo 2>&1)
+report 'a name SIBLINGS_ALLOW_DRIFT gives that is no sibling is reported' "$(printf '%s' "$out" | grep -q 'SIBLINGS_ALLOW_DRIFT names schemaz, which is not a sibling' && [ "$(C log -1 --format=%s)" = drifted ] && echo yes || echo no)" "$out"
+X schemas push -q origin HEAD
+S3=$(X schemas rev-parse HEAD)
+
+# `git commit <paths>` commits from next-index-<pid>.lock: staging there would commit the lock
+# and leave the index git keeps afterwards behind it.
+printf 'five\n' >>"$CONS/file"
+staged=$(C rev-parse :siblings.lock)
+out=$(C commit -q -m partial -- file 2>&1)
+report 'git commit <paths> with a moved sibling stops, saying to pin it and commit siblings.lock with the paths' "$([ "$(C log -1 --format=%s)" = drifted ] && printf '%s' "$out" | grep -qF "siblings.lock must move (schemas $(short7 "$S2") -> $(short7 "$S3"))" && printf '%s' "$out" | grep -qxF '  sh .agents/siblings pin schemas' && printf '%s' "$out" | grep -qF 'git commit <paths> siblings.lock' && echo yes || echo no)" "$out"
+report 'and leaves the index and the working tree'"'"'s siblings.lock as they were' "$([ "$(C rev-parse :siblings.lock)" = "$staged" ] && [ -z "$(C status --porcelain -- siblings.lock)" ] && echo yes || echo no)" "$(C status --porcelain)"
+siblings_sh pin schemas >/dev/null
+out=$(C commit -q -m partial -- file siblings.lock 2>&1)
+report 'done that way, the commit carries the new pin and the index agrees with it' "$([ "$(C log -1 --format=%s)" = partial ] && pins HEAD | grep -qx "schemas $S3" && [ -z "$(C status --porcelain)" ] && echo yes || echo no)" "$out $(C status --porcelain)"
+
+advance schemas 'schemas: fourth' push
+S4=$(X schemas rev-parse HEAD)
+printf 'six\n' >>"$CONS/file"
+out=$(C commit -q -a -m all 2>&1)
+report 'git commit -a re-pins and commits the lock, and the index agrees with the commit' "$([ "$(C log -1 --format=%s)" = all ] && pins HEAD | grep -qx "schemas $S4" && [ -z "$(C status --porcelain)" ] && echo yes || echo no)" "$out $(C status --porcelain)"
+
+advance schemas 'schemas: fifth' push
+S5=$(X schemas rev-parse HEAD)
+printf '# a note\n' >>"$CONS/siblings.lock"
+printf 'seven\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m unstaged 2>&1)
+report 'a moved sibling never overwrites changes to siblings.lock that are not staged' "$([ "$(C log -1 --format=%s)" = all ] && grep -qx '# a note' "$CONS/siblings.lock" && printf '%s' "$out" | grep -q 'siblings.lock has changes that are not staged' && echo yes || echo no)" "$out"
+C checkout -q -- siblings.lock
+
+mv "$FAKES/ai" "$FAKES/ai.away"
+out=$(C commit -q -m away 2>&1)
+report 'a sibling not checked out is left at its pin, which CI fetches, and the others still move' "$([ "$(C log -1 --format=%s)" = away ] && pins HEAD | grep -qx "ai $A1" && pins HEAD | grep -qx "schemas $S5" && printf '%s' "$out" | grep -qF "../ai is not checked out beside this one: its pin stays at $(short7 "$A1"), and CI fetches that." && echo yes || echo no)" "$out"
+out=$(siblings_sh status)
+report 'status says so too' "$(printf '%s' "$out" | grep -qE '^  HEAD +none here: ../ai is not checked out$' && echo yes || echo no)" "$out"
+mv "$FAKES/ai.away" "$FAKES/ai"
+
+# A commit only moves a pin forward, and keeps every pin of a commit that changes siblings.lock
+# itself or concludes a merge. Each case runs on a branch of its own and leaves main as it was.
+C checkout -q -b behind
+X schemas checkout -q "$S4"
+printf 'behind\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m behind 2>&1)
+report 'a sibling behind its pin stops the commit, saying how to bring it to its pin or pin it back' "$([ "$(C log -1 --format=%s)" = away ] && printf '%s' "$out" | grep -qF "../schemas is at $(short7 "$S4"), 1 commit behind its pin $(short7 "$S5"), and a commit only moves a pin forward." && printf '%s' "$out" | grep -qF "git -C ../schemas switch --detach $S5" && printf '%s' "$out" | grep -qF 'sh .agents/siblings pin schemas && git add siblings.lock' && echo yes || echo no)" "$out"
+X schemas checkout -q -b aside "$S4"
+advance schemas 'schemas: aside' push
+out=$(C commit -q -m diverged 2>&1)
+report 'and so does a sibling diverged from it' "$([ "$(C log -1 --format=%s)" = away ] && printf '%s' "$out" | grep -qF "which diverged from its pin $(short7 "$S5") (1 commit only here, 1 commit only at the pin), and a commit only moves a pin forward." && echo yes || echo no)" "$out"
+X schemas checkout -q main
+C checkout -q "$(C log --format=%H -1 --grep='^partial$')" -- siblings.lock
+out=$(C commit -q -m rollback 2>&1)
+report 'a commit that sets siblings.lock itself, as a rollback does, keeps its pins' "$([ "$(C log -1 --format=%s)" = rollback ] && pins HEAD | grep -qx "schemas $S3" && printf '%s' "$out" | grep -qx 'siblings.lock changes in this commit, which keeps the pins it sets.' && echo yes || echo no)" "$out"
+printf 'after\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m forward 2>&1)
+report 'the next commit moves the pin forward to the sibling'"'"'s HEAD again' "$(pins HEAD | grep -qx "schemas $S5" && printf '%s' "$out" | grep -qF "siblings.lock: schemas $(short7 "$S3") -> $(short7 "$S5"), 2 commits forward:" && echo yes || echo no)" "$out"
+sed "s/^schemas .*/schemas 0123456789abcdef0123456789abcdef01234567/" "$CONS/siblings.lock" >"$FAKES/lock" && cp "$FAKES/lock" "$CONS/siblings.lock"
+C commit -q --no-verify -am 'a pin nobody has' >/dev/null 2>&1
+printf 'unknown\n' >>"$CONS/file"
+C add file
+out=$(C commit -q -m unknown 2>&1)
+report 'a pin the sibling does not have stops the commit, saying to fetch it' "$([ "$(C log -1 --format=%s)" = 'a pin nobody has' ] && printf '%s' "$out" | grep -qF '../schemas does not have its pin 0123456, so whether its HEAD moves the pin forward is not known.' && printf '%s' "$out" | grep -qF 'git -C ../schemas fetch, then commit again.' && echo yes || echo no)" "$out"
+C reset -q --hard
+# A conflicted merge of a branch with a newer pin, concluded where the sibling is behind that pin.
+C checkout -q -b newer main
+X schemas checkout -q -b next
+advance schemas 'schemas: next' push
+SN=$(X schemas rev-parse HEAD)
+printf 'newer\n' >"$CONS/merge.txt"
+C add merge.txt
+C commit -q -m newer >/dev/null 2>&1
+C checkout -q -b older main
+X schemas checkout -q "$S5"
+printf 'older\n' >"$CONS/merge.txt"
+C add merge.txt
+C commit -q -m older >/dev/null 2>&1
+C merge -q newer >/dev/null 2>&1
+printf 'both\n' >"$CONS/merge.txt"
+C add merge.txt
+out=$(C commit -q --no-edit 2>&1)
+report 'a merge bringing a newer pin keeps it, where the sibling here is behind it' "$(C rev-parse -q --verify HEAD^2 >/dev/null && pins newer | grep -qx "schemas $SN" && pins HEAD | grep -qx "schemas $SN" && printf '%s' "$out" | grep -q 'siblings.lock changes in this commit' && ! printf '%s' "$out" | grep -q ' back' && echo yes || echo no)" "$out"
+# A conflicted merge that leaves the lock as it was, concluded where the sibling moved on since.
+X schemas checkout -q next
+advance schemas 'schemas: next again' push
+C checkout -q -b m1 older
+printf 'm1\n' >"$CONS/merge.txt"
+C add merge.txt
+SIBLINGS_ALLOW_DRIFT=schemas C commit -q -m m1 >/dev/null 2>&1
+C checkout -q -b m2 older
+printf 'm2\n' >"$CONS/merge.txt"
+C add merge.txt
+SIBLINGS_ALLOW_DRIFT=schemas C commit -q -m m2 >/dev/null 2>&1
+C merge -q m1 >/dev/null 2>&1
+printf 'both\n' >"$CONS/merge.txt"
+C add merge.txt
+out=$(C commit -q --no-edit 2>&1)
+report 'a merge keeps the pins of the commits it joins, where the sibling moved forward since' "$(C rev-parse -q --verify HEAD^2 >/dev/null && pins HEAD | grep -qx "schemas $SN" && printf '%s' "$out" | grep -qx 'This commit concludes a merge, which keeps the pins of siblings.lock as the merge sets them.' && echo yes || echo no)" "$out"
+X schemas checkout -q main
+C checkout -q main
+
+# status reads only, and exits 0 whatever it finds.
+advance ai 'ai: second' push
+advance ai 'ai: third' push
+A3=$(X ai rev-parse HEAD)
+printf 'wip\n' >"$FAKES/ai/wip"
+ran "$S5" finished
+ran "$A1" running
+: >"$FAKES/depot.log"
+out=$(siblings_sh status)
+rc=$?
+report 'status shows each pin beside its sibling'"'"'s HEAD, with the commits between' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -qE '^  pin +[0-9a-f]+ schemas: fifth$' && printf '%s' "$out" | grep -qE '^  HEAD +at the pin$' && printf '%s' "$out" | grep -qE "^  HEAD +$(short7 "$A3"), 2 commits ahead of the pin:$" && printf '%s' "$out" | grep -q '^    [0-9a-f]* ai: third$' && printf '%s' "$out" | grep -q '^    [0-9a-f]* ai: second$' && echo yes || echo no)" "$out"
+report 'and its tree, the remote branch holding the pin, and the CI run on it' "$(printf '%s' "$out" | grep -qE '^  tree +uncommitted or untracked files$' && printf '%s' "$out" | grep -qE '^  tree +clean$' && [ "$(printf '%s' "$out" | grep -cE '^  pushed +yes, on origin/main$')" = 2 ] && printf '%s' "$out" | grep -qE "^  CI +finished on the pin \(run run_$(short7 "$S5")\)$" && printf '%s' "$out" | grep -qE "^  CI +running on the pin \(run run_$(short7 "$A1")\)$" && echo yes || echo no)" "$out"
+report 'status asks depot for runs of every status, by the repository its origin names on Entire' "$(grep -qxF -- "ci run list --repo et/acme/schemas --sha $S5 --status queued --status running --status finished --status failed --status cancelled -n 1 --output json" "$FAKES/depot.log" && grep -q -- '--repo et/acme/ai ' "$FAKES/depot.log" && echo yes || echo no)" "$(cat "$FAKES/depot.log")"
+report 'and changes nothing' "$([ -z "$(C status --porcelain)" ] && echo yes || echo no)" "$(C status --porcelain)"
+# The latest run comes first in depot's list: with several, over many lines or on one, status reads it.
+ran "$A1" finished
+for shape in lines compact; do
+  [ "$shape" = lines ] || touch "$FAKES/compact"
+  out=$(siblings_sh status)
+  report "with several runs on a pin, listed $shape, status reads the latest, which depot lists first" "$(printf '%s' "$out" | grep -qE "^  CI +finished on the pin \(run run_$(short7 "$A1")\)$" && echo yes || echo no)" "$out"
+done
+rm -f "$FAKES/compact"
+touch "$FAKES/logged-out"
+out=$(siblings_sh status)
+rc=$?
+report 'without a depot login, status says so and exits 0' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -qF 'not checked: depot cannot list its CI runs: missing API token, please run `depot login`' && echo yes || echo no)" "$out"
+rm -f "$FAKES/logged-out"
+out=$(cd "$CONS" && PATH=/usr/bin:/bin sh .agents/siblings status 2>&1)
+rc=$?
+report 'without depot at all, status says so and exits 0' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -qF 'not checked: depot is not installed' && echo yes || echo no)" "$out"
+cp "$CONS/siblings.lock" "$FAKES/lock"
+printf 'ai later\n' >>"$CONS/siblings.lock"
+out=$(siblings_sh status)
+rc=$?
+report 'status exits 1 on a malformed lock' "$([ $rc -eq 1 ] && printf '%s' "$out" | grep -q 'siblings.lock has a line that is not <repository> <full commit>: ai later' && echo yes || echo no)" "$out"
+cp "$FAKES/lock" "$CONS/siblings.lock"
+
+out=$(siblings_sh pin)
+report 'pin refuses a moved sibling with uncommitted work, as before' "$(printf '%s' "$out" | grep -q '../ai has uncommitted or untracked files' && grep -qx "ai $A1" "$CONS/siblings.lock" && echo yes || echo no)" "$out"
+rm -f "$FAKES/ai/wip"
+out=$(siblings_sh pin)
+report 'pin with no argument moves only the siblings whose HEAD moved, printing each move' "$(grep -qx "ai $A3" "$CONS/siblings.lock" && grep -qx "schemas $S5" "$CONS/siblings.lock" && printf '%s' "$out" | grep -qF "siblings.lock: ai $(short7 "$A1") -> $(short7 "$A3"), 2 commits forward:" && printf '%s' "$out" | grep -q 'ai: third' && ! printf '%s' "$out" | grep -q schemas && echo yes || echo no)" "$out"
+out=$(siblings_sh pin)
+report 'run again, it says each sibling is at its pin and writes nothing' "$(printf '%s' "$out" | grep -qx 'Each sibling checked out beside this one is at its pin.' && echo yes || echo no)" "$out"
+X ai checkout -q HEAD~1
+out=$(siblings_sh pin)
+report 'a sibling moved back is pinned back, with the commit the pin leaves' "$(grep -qx "ai $(X ai rev-parse HEAD)" "$CONS/siblings.lock" && printf '%s' "$out" | grep -qF "siblings.lock: ai $(short7 "$A3") -> $(short7 "$(X ai rev-parse HEAD)"), 1 commit back:" && printf '%s' "$out" | grep -q 'ai: third' && echo yes || echo no)" "$out"
+X ai checkout -q main
+siblings_sh pin ai >/dev/null
+C commit -q -am 'ai moved' >/dev/null 2>&1
+
+# pre-push: what a push to main ships is warned about, from whichever branch; a pin CI could never
+# fetch stops the push.
+landed() { [ "$(git --git-dir="$FAKES/remotes/consumer.git" rev-parse -q --verify "refs/heads/$1")" = "$(C rev-parse "$2")" ]; }
+ran "$A3" finished
+out=$(C push origin main 2>&1)
+report 'a push whose pins the siblings'"'"' CI each ran on lands, and prints nothing of ours' "$(landed main main && ! printf '%s' "$out" | grep -qE '^(!|✗|\[pre-push\])' && echo yes || echo no)" "$out"
+C checkout -q -b feature
+mkdir -p "$CONS/migrations"
+printf 'select 1;\n' >"$CONS/migrations/001.sql"
+C add -A
+C commit -q -m migration >/dev/null 2>&1
+out=$(C push origin feature:main 2>&1)
+report 'a push of another branch to main warns about what it ships' "$(landed main feature && printf '%s' "$out" | grep -q 'This push adds migrations' && printf '%s' "$out" | grep -q 'migrations/001.sql' && echo yes || echo no)" "$out"
+C commit -q --allow-empty -m 'more' >/dev/null 2>&1
+out=$(C push origin feature 2>&1)
+report 'a push to another branch does not warn' "$(landed feature feature && ! printf '%s' "$out" | grep -q 'This push adds' && echo yes || echo no)" "$out"
+out=$(C push origin main:refs/heads/other 2>&1)
+report 'nor does main pushed to another branch' "$(landed other main && ! printf '%s' "$out" | grep -q 'This push adds' && echo yes || echo no)" "$out"
+
+advance schemas 'schemas: never pushed'
+S6=$(X schemas rev-parse HEAD)
+# A pin past pre-commit, written by hand: no remote branch holds it.
+sed "s/^schemas .*/schemas $S6/" "$CONS/siblings.lock" >"$FAKES/lock" && cp "$FAKES/lock" "$CONS/siblings.lock"
+C commit -q --no-verify -am 'hand-pinned' >/dev/null 2>&1
+out=$(C push origin feature 2>&1)
+rc=$?
+report 'pre-push stops a push whose pin no remote branch holds, naming the push to make' "$([ $rc -ne 0 ] && ! landed feature feature && printf '%s' "$out" | grep -qF "schemas is pinned at $(short7 "$S6"), which no remote branch of ../schemas holds, so CI could never fetch it." && printf '%s' "$out" | grep -qF "git -C ../schemas push origin $S6:refs/heads/<branch>" && printf '%s' "$out" | grep -q 'so nothing was pushed' && echo yes || echo no)" "$out"
+X schemas push -q origin HEAD
+out=$(C push origin feature 2>&1)
+rc=$?
+report 'and one whose pin its sibling'"'"'s CI never ran on: no bundle of it exists' "$([ $rc -ne 0 ] && ! landed feature feature && printf '%s' "$out" | grep -q 'which its CI never ran on, so no bundle of it exists for CI here to fetch' && printf '%s' "$out" | grep -q 'Pushed a moment ago?' && echo yes || echo no)" "$out"
+TIP=$(C rev-parse feature)
+ran "$S6" running
+out=$(siblings_sh verify "$TIP")
+rc=$?
+report 'a pin whose CI is running warns that checkout waits for it, and stops nothing' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -q "where its CI is running (run run_$(short7 "$S6")). CI's checkout here waits" && echo yes || echo no)" "$out"
+for status in failed cancelled; do
+  ran "$S6" "$status"
+  out=$(siblings_sh verify "$TIP")
+  rc=$?
+  report "a pin whose CI $status warns, naming the run, and stops nothing" "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -q "where its CI $status (run run_$(short7 "$S6"))" && printf '%s' "$out" | grep -q "depot ci logs run_$(short7 "$S6")" && echo yes || echo no)" "$out"
+done
+touch "$FAKES/logged-out"
+out=$(C push origin feature 2>&1)
+report 'without a depot login, pre-push warns and the push lands' "$(landed feature feature && printf '%s' "$out" | grep -q 'whether its CI ran there is not checked: depot cannot list its CI runs: missing API token' && echo yes || echo no)" "$out"
+rm -f "$FAKES/logged-out"
+ran "$S6" finished
+C commit -q --allow-empty -m 'after its run' >/dev/null 2>&1
+out=$(C push origin feature 2>&1)
+report 'once its CI ran, the push lands quietly' "$(landed feature feature && ! printf '%s' "$out" | grep -qE '^(!|✗)' && echo yes || echo no)" "$out"
+# Installed in place of Entire's own pre-push, the hook runs Entire's step with the refs it read.
+mkdir -p "$CONS/.entire"
+printf '{}\n' >"$CONS/.entire/settings.json"
+printf '#!/bin/sh\ncat >"$FAKES/entire.stdin"\nprintf "%%s\\n" "$*" >"$FAKES/entire.args"\n' >"$FAKES/bin/entire"
+chmod +x "$FAKES/bin/entire"
+line="refs/heads/feature $(C rev-parse HEAD) refs/heads/feature $(C rev-parse HEAD)"
+out=$(cd "$CONS" && printf '%s\n' "$line" | PATH="$FAKES/bin:$PATH" MOUNTAYA_HOOK_NAME=pre-push sh .githooks/pre-push origin "$FAKES/remotes/consumer.git" 2>&1)
+rc=$?
+report 'standing in for Entire'"'"'s pre-push, the hook hands Entire'"'"'s step the pushed refs it read' "$([ $rc -eq 0 ] && [ "$(cat "$FAKES/entire.stdin" 2>/dev/null)" = "$line" ] && [ "$(cat "$FAKES/entire.args" 2>/dev/null)" = 'hooks git pre-push origin' ] && echo yes || echo no)" "exit $rc: $out"
+rm -rf "$CONS/.entire" "$FAKES/bin/entire"
+
+# In a clone, .git/hooks/pre-push is Entire's hook, which runs this one at the end of its chain.
+HK="$CONS/.git/hooks"
+mv "$HK/pre-push" "$HK/pre-push.pre-entire"
+# head_hook <passes|reads>: Entire's hook at the head of the chain, leaving stdin or reading it first.
+head_hook() {
+  {
+    printf '#!/bin/sh\n# Entire CLI hooks\n'
+    [ "$1" = passes ] || printf 'cat >/dev/null\n'
+    printf '"$(dirname "$0")/pre-push.pre-entire" "$@"\n'
+  } >"$HK/pre-push"
+  chmod +x "$HK/pre-push"
+}
+head_hook passes
+printf 'select 2;\n' >"$CONS/migrations/002.sql"
+C add -A
+C commit -q -m 'second migration' >/dev/null 2>&1
+out=$(C push origin feature:main 2>&1)
+report 'chained behind a hook that leaves stdin, a push of another branch to main warns about what it ships' "$(landed main feature && printf '%s' "$out" | grep -q 'migrations/002.sql' && ! printf '%s' "$out" | grep -q 'did not reach this hook' && echo yes || echo no)" "$out"
+head_hook reads
+C checkout -q -b side
+C commit -q --allow-empty -m side >/dev/null 2>&1
+C push -q -u origin side >/dev/null 2>&1
+advance schemas 'schemas: side work'
+S7=$(X schemas rev-parse HEAD)
+sed "s/^schemas .*/schemas $S7/" "$CONS/siblings.lock" >"$FAKES/lock" && cp "$FAKES/lock" "$CONS/siblings.lock"
+C commit -q --no-verify -am 'side pins an unpushed commit' >/dev/null 2>&1
+C checkout -q feature
+out=$(C push origin side 2>&1)
+rc=$?
+report 'chained behind a hook that reads stdin first, the hook says so and checks every local branch ahead of its upstream' "$([ $rc -ne 0 ] && ! landed side side && printf '%s' "$out" | grep -q 'The refs this push sends did not reach this hook, so each local branch ahead of its upstream stands for them.' && printf '%s' "$out" | grep -qF "schemas is pinned at $(short7 "$S7"), which no remote branch of ../schemas holds" && echo yes || echo no)" "$out"
+rm -f "$HK/pre-push"
+mv "$HK/pre-push.pre-entire" "$HK/pre-push"
+C branch -q -D side
+X schemas reset -q --hard "$S6"
+out=$(C push origin feature 2>&1)
+report 'as .git/hooks/pre-push itself, a push with nothing to send stands no branch in for it' "$(! printf '%s' "$out" | grep -q 'did not reach this hook' && echo yes || echo no)" "$out"
+
+# CI's checkout, with an oras holding each sibling's bundle that publishes schemas' bundle at its pin
+# only after $FAKES/appear-after polls, and a sleep that only logs.
+for name in schemas ai; do X "$name" bundle create --quiet "$FAKES/bundles/$name.bundle" HEAD --remotes; done
+cat >"$FAKES/orasbin/oras" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FAKES/oras.log"
+ref=""
+for arg in "$@"; do ref=$arg; done
+name=${ref##*/}
+name=${name%%:*}
+tag=${ref##*:}
+published() { [ "$tag" = main ] || [ "$name" = ai ] || [ -e "$FAKES/published.$name.$tag" ]; }
+case "$1" in
+  login) cat >/dev/null ;;
+  manifest)
+    if ! published; then
+      echo x >>"$FAKES/polls"
+      [ "$(wc -l <"$FAKES/polls" | tr -d ' ')" -ge "$(cat "$FAKES/appear-after")" ] || { echo "$ref: not found" >&2; exit 1; }
+      touch "$FAKES/published.$name.$tag"
+    fi
+    echo '{}'
+    ;;
+  pull)
+    published || { echo "$ref: not found" >&2; exit 1; }
+    mkdir -p "$3"
+    cp "$FAKES/bundles/$name.bundle" "$3/$name.bundle"
+    ;;
+esac
+FAKE
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" >>"$FAKES/sleep.log"\n' >"$FAKES/sleepbin/sleep"
+chmod +x "$FAKES/orasbin/oras" "$FAKES/sleepbin/sleep"
+# ci_checkout <polls> <VAR=value>...: a fresh clone of the consumer alone, and its checkout.
+ci_checkout() {
+  printf '%s\n' "$1" >"$FAKES/appear-after"
+  shift
+  rm -rf "$FAKES/ci" "$FAKES"/published.* "$FAKES/polls" "$FAKES/sleep.log"
+  touch "$FAKES/sleep.log"
+  mkdir -p "$FAKES/ci"
+  git clone -q "$CONS" "$FAKES/ci/consumer"
+  (cd "$FAKES/ci/consumer" && PATH="$FAKES/orasbin:$FAKES/sleepbin:$PATH" DEPOT_TOKEN=job-token SIBLINGS_REGISTRY=reg.example/siblings env "$@" sh .agents/siblings checkout 2>&1)
+}
+out=$(ci_checkout 3 SIBLINGS_WAIT_SECONDS=60)
+rc=$?
+report 'checkout waits for a bundle not published yet, polling every 15 seconds, then fetches it' "$([ $rc -eq 0 ] && [ "$(git -C "$FAKES/ci/schemas" rev-parse HEAD 2>/dev/null)" = "$S6" ] && [ "$(git -C "$FAKES/ci/ai" rev-parse HEAD 2>/dev/null)" = "$A3" ] && [ "$(tr '\n' ' ' <"$FAKES/sleep.log")" = '15 15 15 ' ] && printf '%s' "$out" | grep -qF "No bundle of schemas at $S6 yet: waiting up to 60s for its CI to publish it." && printf '%s' "$out" | grep -qx '  none after 30s' && echo yes || echo no)" "$out"
+out=$(ci_checkout 99 SIBLINGS_WAIT_SECONDS=40)
+rc=$?
+report 'a bundle that never comes stops checkout after SIBLINGS_WAIT_SECONDS, saying to re-run its CI or re-pin' "$([ $rc -ne 0 ] && [ "$(tr '\n' ' ' <"$FAKES/sleep.log")" = '15 15 10 ' ] && printf '%s' "$out" | grep -qF "The registry holds no bundle of schemas at $S6, after 40s of waiting for one." && printf '%s' "$out" | grep -qF "re-run its CI on $S6, or re-pin schemas at a commit its CI ran on (sh .agents/siblings pin schemas)." && echo yes || echo no)" "$out"
+out=$(ci_checkout 1 SIBLINGS_WAIT_SECONDS=soon)
+report 'a SIBLINGS_WAIT_SECONDS that is not a number is refused' "$(printf '%s' "$out" | grep -q 'SIBLINGS_WAIT_SECONDS is soon: it must be a number of seconds.' && echo yes || echo no)" "$out"
+out=$(ci_checkout 1)
+report 'without SIBLINGS_WAIT_SECONDS it waits up to 600 seconds' "$(printf '%s' "$out" | grep -qF 'waiting up to 600s' && [ "$(tr '\n' ' ' <"$FAKES/sleep.log")" = '15 ' ] && echo yes || echo no)" "$out"
+
+# Where nothing fetches a sibling at its pin, the lock is still kept on what was tested and pushed.
+jq '. + {runner: "none"}' "$CONS/.agents/manifest.json" >"$FAKES/manifest.json" && mv "$FAKES/manifest.json" "$CONS/.agents/manifest.json"
+node "$ROOT/scripts/apply.mjs" "$CONS" >/dev/null 2>&1
+C add -A >/dev/null 2>&1
+C commit -q -m 'no runner' >/dev/null 2>&1
+advance ai 'ai: unpushed'
+out=$(C commit -q --allow-empty -m blocked 2>&1)
+report 'runner "none": pre-commit still stops on a moved sibling no remote branch holds' "$([ "$(C log -1 --format=%s)" = 'no runner' ] && printf '%s' "$out" | grep -q 'which no remote branch holds, so no other clone could fetch it' && echo yes || echo no)" "$out"
+X ai push -q origin HEAD
+: >"$FAKES/depot.log"
+out=$(C commit -q --allow-empty -m 'ai pushed' 2>&1)
+out=$(C push origin feature 2>&1)
+report 'runner "none": a pushed pin pushes, and nothing asks depot about it' "$(landed feature feature && [ ! -s "$FAKES/depot.log" ] && echo yes || echo no)" "$out $(cat "$FAKES/depot.log")"
+rm -rf "$FAKES"
 
 # The checks on scripts and requirements, each proved by a failure seeded on purpose.
 echo

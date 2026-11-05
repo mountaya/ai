@@ -9,6 +9,9 @@
 # a hook it finds there as <hook>.pre-entire (its own runs first), and records
 # nothing once git looks for hooks anywhere else. Its Brain plugin chains pre-push
 # the same way, as <hook>.pre-entire-brain.
+#
+# It removes the pre-push hooks no hook of that chain runs any more, where each was
+# Entire's, Brain's or its own; a hook none of them wrote stays where it is.
 set -eu
 top=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '%s\n' 'Not in a git work tree: .githooks/install wires the hooks of a clone.' >&2; exit 1; }
 cd "$top"
@@ -79,9 +82,13 @@ while [ -f "$at" ] && ! ours "$at"; do
   fi
 done
 stub pre-push "$at"
-# Copies of this hook a rechaining left where nothing runs them any more.
+# What no hook of the chain runs any more: copies of this hook a rechaining left, and
+# Entire's or Brain's own hooks moved aside where nothing chains them. A hook none of
+# them wrote stays.
+chain="$seen$at "
 for old in "$hooks"/pre-push.*; do
-  if [ "$old" != "$at" ] && ours "$old"; then
+  case "$chain" in *" $old "*) continue ;; esac
+  if ours "$old" || entires "$old" || brains "$old"; then
     rm -f "$old"
     printf 'removed %s\n' "$old"
   fi

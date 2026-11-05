@@ -22,11 +22,13 @@
 //   CLAUDE.md               created as the import when missing
 //   .entire/settings.json   session push, commit linking, telemetry and redaction,
 //                           when the file exists (never in a standalone repository)
-//   .githooks/              pre-commit (`ci:quick`), pre-push (warnings only) and their
-//                           installer, installed into the clone when it is not yet
+//   .githooks/              pre-commit (the siblings' pins, then `ci:quick`), pre-push (warnings,
+//                           and a stop for a pin CI could never fetch) and their installer,
+//                           installed into the clone when it is not yet
 //   .depot/workflows/ci.yml the gate (`ci`) on Depot CI, for every push to Entire
-//   .agents/siblings        pins the siblings CI builds against (siblings.lock) and fetches them
-//                           in CI, and publishes the bundles of a repository others read
+//   .agents/siblings        pins the siblings CI builds against (siblings.lock), keeps the pins
+//                           on what was tested and pushed, fetches them in CI, and publishes the
+//                           bundles of a repository others read
 //
 // What it checks besides: that Entire records every agent (in a git work tree
 // only), and is absent from a standalone one, that no file links a repository on GitHub that lives on Entire, that every
@@ -62,6 +64,7 @@ import {
   isStandalone,
   miseTasks,
   onGithub,
+  orphanedHooks,
   readJson,
   sq,
   standalone,
@@ -524,7 +527,11 @@ function toolingBlock(repo, manifest, list) {
         ]
       : []),
     ...((manifest.siblings ?? []).length > 0
-      ? ["- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `sh .agents/siblings pin` moves a pin, and only once that sibling is pushed."]
+      ? [
+          manifest.runner === "none"
+            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit records in `siblings.lock` the commit of each sibling whose HEAD moved forward, once that commit is pushed, and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
+            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit pins each sibling checked out beside this one whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a sibling with uncommitted work, a commit no remote branch holds, or a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is. Pre-push stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, and `sh .agents/siblings pin` moves pins by hand.",
+        ]
       : []),
     ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
     ...(gateTasks(repo).deploy
@@ -675,19 +682,25 @@ function contributingBlock(repo, manifest, list) {
         ? `**CI runs on Depot.** Every push to Entire runs the gate, \`mise run ci\` (tests and the build), on Depot CI${splitGate(manifest)}, and each job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push.`
         : "**The gate runs where you work.** No CI runner can build this repository, so run `mise run ci` (tests and the build) before you push.",
       ...((manifest.siblings ?? []).length > 0
-        ? ["CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push: after pushing a sibling, `sh .agents/siblings pin` moves its pin, and a pin may name an unreleased commit on any branch."]
+        ? [
+            manifest.runner === "none"
+              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` records in `siblings.lock` the commit of each sibling whose HEAD moved forward, once that commit is pushed, and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is); `pre-push` stops a push whose pin no remote branch holds, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
+              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a sibling with uncommitted work, a commit not yet pushed (any branch will do), or a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is. `pre-push` stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, and `sh .agents/siblings status` shows where each pin stands. A pin may name an unreleased commit on any branch.",
+          ]
         : []),
       ...(publishesBundles(repo) ? ["Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step."] : []),
       ...(tasks.quick ? ["`pre-commit` runs `mise run ci:quick`: formatting and linting, and `git commit --no-verify` skips it."] : []),
       ...(tasks.deploy ? ["A push of `main` ships it once the gate passes, and a trail merged on entire.com ships the same way."] : []),
       ...((manifest.pushWarnings ?? []).length > 0
-        ? ["`pre-push` warns, in orange, when a push of `main` carries something that ships without waiting for you, and says what to do; it never stops the push."]
+        ? ["`pre-push` warns, in orange, when a push to `main`, from whichever local branch, carries something that ships without waiting for you, and says what to do; a warning never stops the push."]
         : []),
     ];
     lines.push(parts.join(" "), "");
   }
   lines.push(
-    "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it: CI runs the gate either way.",
+    manifest.runner === "none"
+      ? "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it. Nothing runs the gate after a push, so run `mise run ci` on what you merge before you merge it."
+      : "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it: CI runs the gate either way.",
     "",
   );
   if (Object.keys(manifest.linkedSkills ?? {}).length > 0) {
@@ -763,10 +776,16 @@ function agentsDirBlock(repo, manifest) {
     ...(standaloneRepo
       ? []
       : [
-          "| `manifest.json` | The only hand-written agent configuration: plugins, MCP servers, permissions, the siblings a clone needs, how CI runs (its gate and deploy are the `ci`, `ci:quick` and `deploy` tasks of `mise.toml`). `node ../ai/scripts/apply.mjs` renders the rest from it. |",
+          manifest.runner === "none"
+            ? "| `manifest.json` | The only hand-written agent configuration: plugins, MCP servers, permissions, the siblings a clone needs, and that no CI runner can build this repository (its gate is the `ci` and `ci:quick` tasks of `mise.toml`). `node ../ai/scripts/apply.mjs` renders the rest from it. |"
+            : "| `manifest.json` | The only hand-written agent configuration: plugins, MCP servers, permissions, the siblings a clone needs, how CI runs (its gate and deploy are the `ci`, `ci:quick` and `deploy` tasks of `mise.toml`). `node ../ai/scripts/apply.mjs` renders the rest from it. |",
           "| `setup` | Sets a clone up to be worked in, asking before each step: `sh .agents/setup` (`--check` to report only). Rendered. |",
           ...((manifest.siblings ?? []).length > 0
-            ? ["| `siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`sh .agents/siblings pin`), and fetches them in CI from the bundles each sibling's CI publishes. Rendered. |"]
+            ? [
+                manifest.runner === "none"
+                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), and `status`, `pin` and `check` show, move and check the pins by hand. Rendered. |"
+                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying a pin CI could never fetch (`verify`), and `status` and `pin` show and move the pins by hand. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
+              ]
             : publishesBundles(repo)
               ? ["| `siblings` | Publishes each pushed commit, in CI, as the bundle the repositories that read this one fetch. Rendered. |"]
               : []),
@@ -924,6 +943,10 @@ function entire(repo, manifest) {
 // writes with `sh .agents/siblings pin`, so a run is reproducible and a revert restores
 // what it pinned. A sibling on Entire arrives as the git bundle its own CI published
 // (baseline `siblings`), because a job's token reaches no other Entire repository.
+// The lock is what a person tested: pre-commit re-pins each sibling checked out beside the
+// clone whose HEAD moved forward and stages the lock (`sh .agents/siblings sync`), leaving the
+// pins of a commit that changes the lock itself or concludes a merge, and pre-push stops a push
+// carrying a pin no remote branch holds or no sibling CI run published (`verify`).
 //
 // The hooks live in `.githooks/` and `.githooks/install` wires them into
 // `.git/hooks`. core.hooksPath is never set: Entire keeps its own hooks in
@@ -950,19 +973,41 @@ function toTopLevel(outside) {
   return [`top=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '%s\\n' ${sq(outside)} >&2; exit 1; }`, 'cd "$top"'];
 }
 
-function preCommitHook() {
+function preCommitHook(manifest) {
+  const siblings = (manifest.siblings ?? []).length > 0;
   return [
     "#!/bin/sh",
     `# ${GENERATED}`,
     "#",
     "# Formatting and linting, on every commit: `mise run ci:quick`. Tests and the build",
-    "# run in CI on every push (.depot/workflows/ci.yml). .git/hooks/pre-commit runs this",
-    "# file once `sh .githooks/install` has wired it; Entire never uses that hook.",
-    "# `git commit --no-verify` skips it.",
+    ...(manifest.runner === "none"
+      ? ["# are the gate, `mise run ci`, which no CI runner can run here: run it before you push."]
+      : ["# run in CI on every push (.depot/workflows/ci.yml)."]),
+    ...(siblings
+      ? [
+          "# Before that check, `sh .agents/siblings sync` pins in siblings.lock each sibling checked out",
+          "# beside this one whose HEAD moved forward, and stages the lock, so a commit pins the sibling",
+          "# commits it was tested against. It stops on a sibling with uncommitted work, a commit no",
+          "# remote branch holds, or a HEAD behind or diverged from its pin; it keeps every pin of a",
+          "# commit that changes siblings.lock itself or concludes a merge; and",
+          "# SIBLINGS_ALLOW_DRIFT=<name>[,<name>] leaves a pin where it is.",
+        ]
+      : []),
+    "# .git/hooks/pre-commit runs this file once `sh .githooks/install` has wired it; Entire",
+    "# never uses that hook. `git commit --no-verify` skips it.",
     "set -eu",
     'cd "$(git rev-parse --show-toplevel)"',
     ...requireMise("pre-commit"),
     "",
+    ...(siblings
+      ? [
+          "sh .agents/siblings sync </dev/null || {",
+          "  printf '[pre-commit] siblings.lock would not pin the sibling commits this commit was tested against, so nothing was committed.\\n' >&2",
+          "  exit 1",
+          "}",
+          "",
+        ]
+      : []),
     "# Its stdin is closed, so nothing it runs waits on the terminal.",
     "mise run ci:quick </dev/null || {",
     "  printf '[pre-commit] a check failed, so nothing was committed.\\n' >&2",
@@ -972,28 +1017,35 @@ function preCommitHook() {
   ].join("\n");
 }
 
-// What a push of main is about to ship without a person in the loop, from the manifest's
+// What a push to main is about to ship without a person in the loop, from the manifest's
 // `pushWarnings`: each names paths and says what to do about a change under them. Only a
 // private repository has any, so `ai` names no private path.
 function pushWarningLines(manifest) {
   const warnings = manifest.pushWarnings ?? [];
   if (warnings.length === 0) return [];
   return [
-    "# warn: on a push of main, what CI/CD ships without waiting for a person, in orange.",
-    "# Entire's chained hook reads the pushed refs from stdin before this one runs, so the",
-    "# range is origin/main...HEAD, which is what a push of main sends. It only ever prints.",
+    "# warn: on a push to main, from whichever local branch, what CI/CD ships without waiting for",
+    "# a person, in orange. The range is what the push sends: from the commit the remote's main is",
+    "# at, or $remote/main where the remote has no main or this clone lacks it, to the pushed",
+    "# commit. It only ever prints.",
     "warn() {",
-    '  [ "$(git symbolic-ref --short -q HEAD)" = main ] || return 0',
-    "  git rev-parse -q --verify refs/remotes/origin/main >/dev/null || return 0",
     '  if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then on=$(printf \'\\033[38;5;208m\'); off=$(printf \'\\033[0m\'); else on=""; off=""; fi',
+    "  printf '%s\\n' \"$refs\" | while read -r _ sha remote_ref remote_sha; do",
+    '    [ "$remote_ref" = refs/heads/main ] || continue',
+    '    case "$sha" in *[!0]*) ;; *) continue ;; esac',
+    '    case "$remote_sha" in *[!0]*) base=$remote_sha ;; *) base="" ;; esac',
+    '    if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then',
+    '      base=$(git rev-parse -q --verify "refs/remotes/$remote/main") || base=$(git rev-parse -q --verify refs/remotes/origin/main) || continue',
+    "    fi",
     ...warnings.flatMap((warning) => [
-      `  files=$(git diff --name-only${warning.change === "added" ? " --diff-filter=A" : ""} origin/main...HEAD -- ${warning.paths.map(sq).join(" ")} 2>/dev/null)`,
-      '  if [ -n "$files" ]; then',
-      `    printf '%s! %s%s\\n' "$on" ${sq(warning.title)} "$off" >&2`,
-      "    printf '%s\\n' \"$files\" | sed 's/^/    /' >&2",
-      `    printf '%s  %s%s\\n' "$on" ${sq(warning.message)} "$off" >&2`,
-      "  fi",
+      `    files=$(git diff --name-only${warning.change === "added" ? " --diff-filter=A" : ""} "$base...$sha" -- ${warning.paths.map(sq).join(" ")} 2>/dev/null)`,
+      '    if [ -n "$files" ]; then',
+      `      printf '%s! %s%s\\n' "$on" ${sq(warning.title)} "$off" >&2`,
+      "      printf '%s\\n' \"$files\" | sed 's/^/    /' >&2",
+      `      printf '%s  %s%s\\n' "$on" ${sq(warning.message)} "$off" >&2`,
+      "    fi",
     ]),
+    "  done",
     "}",
     "warn || true",
     "",
@@ -1002,26 +1054,100 @@ function pushWarningLines(manifest) {
 
 function prePushHook(manifest) {
   const warnings = manifest.pushWarnings ?? [];
+  const siblings = (manifest.siblings ?? []).length > 0;
+  const none = manifest.runner === "none";
+  // The pushed refs are read only where something looks at them; elsewhere stdin is left to Entire.
+  const reads = warnings.length > 0 || siblings;
   return [
     "#!/bin/sh",
     `# ${GENERATED}`,
     "#",
-    "# Runs no checks and never stops a push: the gate runs in CI once the push lands",
-    "# (.depot/workflows/ci.yml).",
+    ...(none
+      ? ["# Never runs the gate. No CI runner can build this repository, so the gate, `mise run ci`,", "# runs only where you work: run it before you push."]
+      : ["# Never runs the gate: that runs in CI once the push lands (.depot/workflows/ci.yml)."]),
     ...(warnings.length > 0
-      ? [`# On a push of main it warns about what ships without waiting for a person: ${warnings.map((warning) => warning.paths.join(", ")).join("; ")}.`]
+      ? [
+          `# On a push to main it warns about what ships without waiting for a person: ${warnings.map((warning) => warning.paths.join(", ")).join("; ")}.`,
+          "# A warning never stops a push.",
+        ]
       : []),
+    ...(siblings
+      ? none
+        ? [
+            "# It stops a push only where siblings.lock, in a pushed commit, pins a sibling commit no",
+            "# remote branch holds, which no other clone could fetch: `sh .agents/siblings verify`.",
+          ]
+        : [
+            "# It stops a push only where siblings.lock, in a pushed commit, pins a sibling commit CI",
+            "# could never fetch: one no remote branch holds, or one its sibling's CI never ran on, so",
+            "# no bundle of it exists (`sh .agents/siblings verify`).",
+          ]
+      : ["# It never stops a push."]),
     "# .git/hooks/pre-push runs this file, directly or chained by Entire as",
     "# pre-push.pre-entire; `sh .githooks/install` sets that up. `git push --no-verify` skips it.",
-    "# Arguments: <remote> <url>. Stdin carries the pushed refs and is left to Entire.",
-    "# No set -e: a failure here must never stop the push.",
+    ...(reads
+      ? [
+          "# Arguments: <remote> <url>. Stdin: a line per pushed ref, <local ref> <local commit>",
+          "# <remote ref> <remote commit>, which Entire's step leaves in place and this one hands on.",
+          "# Where a hook before this one read them, each local branch ahead of its upstream stands for",
+          "# them, and the hook says so.",
+          `# No set -e: a failure here never stops the push${siblings ? `; only ${none ? "a pin no remote branch holds" : "a pin CI could never fetch"} does` : ""}.`,
+        ]
+      : ["# Arguments: <remote> <url>. Stdin carries the pushed refs and is left to Entire.", "# No set -e: a failure here must never stop the push."]),
     'cd "$(git rev-parse --show-toplevel)" || exit 0',
     "",
+    ...(reads
+      ? [
+          ...(warnings.length > 0 ? ["remote=${1:-origin}"] : []),
+          "zero=0000000000000000000000000000000000000000",
+          "# What a push may send, where git's list of pushed refs is not there to read: each local branch",
+          "# ahead of its upstream, pushed to the branch it tracks; the current branch where it tracks none;",
+          "# and HEAD where it is detached.",
+          "local_refs() {",
+          "  current=$(git symbolic-ref -q HEAD) || current=\"\"",
+          "  git for-each-ref --format='%(refname)%09%(objectname)%09%(upstream:remoteref)%09%(upstream)%09%(upstream:track)' refs/heads/ |",
+          "    awk -F '\\t' -v current=\"$current\" '$3 != \"\" && $5 ~ /ahead/ { print $1, $2, $3, $4; next } $1 == current && $3 == \"\" { print $1, $2, $1, \"-\" }' |",
+          "    while read -r ref sha remote_ref upstream; do",
+          "      base=$zero",
+          '      [ "$upstream" = - ] || base=$(git rev-parse -q --verify "$upstream") || base=$zero',
+          "      printf '%s %s %s %s\\n' \"$ref\" \"$sha\" \"$remote_ref\" \"$base\"",
+          "    done",
+          "  if [ -z \"$current\" ] && head=$(git rev-parse -q --verify HEAD); then printf 'HEAD %s HEAD %s\\n' \"$head\" \"$zero\"; fi",
+          "}",
+          "# The pushed refs, as git writes them on stdin. As .git/hooks/pre-push itself, this file reads",
+          "# them from git alone, and none means nothing is pushed. At the end of the chain Entire and Brain",
+          "# build, a hook before it could read them first: there, and run by hand, local_refs stands for",
+          "# an empty list, and the hook says so.",
+          'if [ -t 0 ]; then pushed=""; else pushed=$(cat); fi',
+          "refs=$pushed",
+          'if [ -z "$refs" ] && [ "${MOUNTAYA_HOOK_NAME:-}" != pre-push ]; then',
+          "  refs=$(local_refs)",
+          "  [ -z \"$refs\" ] || printf '[pre-push] The refs this push sends did not reach this hook, so each local branch ahead of its upstream stands for them.\\n' >&2",
+          "fi",
+          "",
+        ]
+      : []),
     ...pushWarningLines(manifest),
+    ...(siblings
+      ? [
+          "# siblings.lock, as each pushed commit holds it.",
+          "commits=$(printf '%s\\n' \"$refs\" | awk 'NF >= 2 && $2 ~ /[1-9a-f]/ { print $2 }' | sort -u)",
+          "# shellcheck disable=SC2086 # one word per commit",
+          'if [ -n "$commits" ] && ! sh .agents/siblings verify $commits </dev/null; then',
+          none
+            ? "  printf '[pre-push] siblings.lock pins a sibling commit no remote branch holds, so nothing was pushed. `git push --no-verify` pushes anyway.\\n' >&2"
+            : "  printf '[pre-push] siblings.lock pins a sibling commit CI could never fetch, so nothing was pushed. `git push --no-verify` pushes anyway.\\n' >&2",
+          "  exit 1",
+          "fi",
+          "",
+        ]
+      : []),
     "# Installed in place of Entire's own pre-push, this hook runs Entire's step itself",
     "# until Entire chains it, on the next agent session or `entire enable`.",
     'if [ "${MOUNTAYA_HOOK_NAME:-}" = pre-push ] && [ -f .entire/settings.json ] && command -v entire >/dev/null 2>&1; then',
-    '  exec entire hooks git pre-push "${1:-origin}"',
+    ...(reads
+      ? ["  # With the pushed refs on its stdin, as git wrote them.", "  if [ -n \"$pushed\" ]; then printf '%s\\n' \"$pushed\"; fi | entire hooks git pre-push \"${1:-origin}\"", "  exit $?"]
+      : ['  exec entire hooks git pre-push "${1:-origin}"']),
     "fi",
     "exit 0",
     "",
@@ -1141,99 +1267,591 @@ function ciWorkflow(repo, manifest, tasks) {
 }
 
 // .agents/siblings: pins the siblings a gate reads and fetches them in CI, and publishes
-// this repository's bundles where another repository reads it.
+// this repository's bundles where another repository reads it. pre-commit keeps the pins on
+// the sibling commits a commit was tested against (`sync`), and pre-push stops a push carrying
+// a pin CI could never fetch (`verify`). Where the manifest says no runner can build this
+// repository, nothing fetches a sibling at its pin: the script pins, checks and keeps the pins
+// on pushed commits, and the gate reads each sibling as it is checked out beside this one.
 function siblingsScript(repo, manifest) {
   const siblings = manifest.siblings ?? [];
   const github = siblings.filter((name) => onGithub(name));
   const reads = siblings.length > 0;
+  const fetches = reads && manifest.runner !== "none";
   const bundled = siblingsOnEntire(manifest).length > 0;
+  // Where CI fetches a sibling's bundle, the sibling's CI runs say whether one of a pin exists.
+  const looksUp = fetches && bundled;
   const publishes = publishesBundles(repo);
   const variable = baseline.siblings.registryVariable;
-  const usage = [...(reads ? ["pin [<repository>...]", "check", "checkout"] : []), ...(publishes ? ["publish"] : [])].join(" | ");
+  const usage = [
+    ...(reads ? ["pin [<repository>...]", "check", "status", "sync", "verify [<commit>...]"] : []),
+    ...(fetches ? ["checkout"] : []),
+    ...(publishes ? ["publish"] : []),
+  ].join(" | ");
+  // The words that differ where nothing fetches a sibling at its pin.
+  const unreachable = fetches ? "CI could never fetch" : "no other clone could fetch";
+  const reach = fetches ? "CI" : "another clone";
+  const notHere = fetches ? ", and CI fetches that" : "";
+  const committedNote = fetches ? ", and CI tests the committed one" : "";
+  const statusCi = looksUp ? " and whether its sibling's CI ran on it" : "";
+  const missingLock = fetches ? "$lock is missing, so CI cannot know which sibling commits to test against." : "$lock is missing: no sibling commit is pinned yet.";
+  const header = fetches
+    ? "# The sibling commits CI tests this repository against. Written by `sh .agents/siblings pin`."
+    : "# The sibling commits this repository is pinned against. Written by `sh .agents/siblings pin`.";
   return [
     "#!/bin/sh",
     `# ${GENERATED}`,
     "#",
-    ...(reads
+    ...(fetches
       ? [
           "# The commits of the repositories this one's gate reads beside it, pinned in siblings.lock,",
-          "# so CI tests exactly what a person chose and a revert restores it.",
+          "# so CI tests exactly what a person tested and a revert restores it.",
           "#",
-          "#   sh .agents/siblings pin [<repository>...]   pin each sibling, or those named, at its current commit",
+          "#   sh .agents/siblings pin [<repository>...]   pin each sibling whose HEAD moved, or those named, at its HEAD",
           "#   sh .agents/siblings check                   siblings.lock pins exactly the manifest's siblings",
+          `#   sh .agents/siblings status                  each pin beside its sibling's HEAD, work and push${looksUp ? ", and its CI run" : ""}`,
+          "#   sh .agents/siblings sync                    pre-commit: pin each sibling whose HEAD moved forward, and stage siblings.lock",
+          "#   sh .agents/siblings verify [<commit>...]    pre-push: stop where CI could never fetch a pin those commits carry",
           "#   sh .agents/siblings checkout                in CI: fetch each sibling beside this one, at its pin",
         ]
-      : ["# The bundles of this repository, which the repositories that read it fetch in CI.", "#"]),
+      : reads
+        ? [
+            "# The commits of the repositories this one's gate reads beside it, recorded in siblings.lock.",
+            "# No CI runner can build this repository, so nothing checks a sibling out at its pin: the gate",
+            "# reads each one as it is checked out beside this one.",
+            "#",
+            "#   sh .agents/siblings pin [<repository>...]   pin each sibling whose HEAD moved, or those named, at its HEAD",
+            "#   sh .agents/siblings check                   siblings.lock pins exactly the manifest's siblings",
+            "#   sh .agents/siblings status                  each pin beside its sibling's HEAD, work and push",
+            "#   sh .agents/siblings sync                    pre-commit: pin each sibling whose HEAD moved forward, and stage siblings.lock",
+            "#   sh .agents/siblings verify [<commit>...]    pre-push: stop where a pin those commits carry is on no remote branch",
+          ]
+        : ["# The bundles of this repository, which the repositories that read it fetch in CI.", "#"]),
     ...(publishes ? ["#   sh .agents/siblings publish                 in CI: publish this commit for the repositories that read this one"] : []),
     "#",
     ...(reads
       ? [
-          "# pin refuses a sibling with uncommitted or untracked files, and a commit no remote branch",
-          "# holds, because CI can only fetch what was pushed. A pin may name an unreleased commit on any",
-          "# branch: that is how unpublished work is tried here without a release.",
+          ...(fetches
+            ? [
+                "# pin and sync refuse a sibling with uncommitted or untracked files, and a commit no remote",
+                "# branch holds, because CI can only fetch what was pushed. A pin may name an unreleased commit",
+                "# on any branch: that is how unpublished work is tried here without a release.",
+              ]
+            : [
+                "# pin and sync refuse a sibling with uncommitted or untracked files, and a commit no remote",
+                "# branch holds, so a pin always names a commit any clone can fetch. A pin may name an",
+                "# unreleased commit on any branch.",
+              ]),
           "#",
+          "# sync runs before every commit, so a commit pins the sibling commits it was tested against. It",
+          "# only moves a pin forward: a sibling behind or diverged from its pin stops the commit. It leaves",
+          "# alone a sibling that is not checked out, each one SIBLINGS_ALLOW_DRIFT names (space or comma",
+          "# separated), and every pin of a commit that changes siblings.lock itself or concludes a merge.",
+          "# Under `git commit <paths>` git commits from an index of its own, which sync cannot stage into:",
+          "# it stops there and says what to run instead.",
+          "#",
+          "# verify runs before every push, on siblings.lock as each pushed commit holds it (the working",
+          ...(looksUp
+            ? [
+                "# tree's, with no commit named). It stops where no remote branch holds a pin, or where the",
+                "# sibling's CI never ran on it, so no bundle of it exists; it warns where that run is queued,",
+                "# running, failed or cancelled, and where depot cannot say.",
+              ]
+            : ["# tree's, with no commit named), and stops where no remote branch holds a pin."]),
+          ...(fetches || publishes ? ["#"] : []),
         ]
       : []),
-    "# CI never clones a repository on Entire: a Depot CI job's token reaches only the repository it",
-    "# runs for. The CI of a repository others read publishes every pushed commit as a git bundle to",
-    `# Depot's registry, at $${variable}, which every job of the organisation reaches with the token`,
-    "# Depot CI injects, and checkout fetches the bundle of the commit siblings.lock pins.",
-    ...(github.length > 0 ? ["# A sibling on GitHub is cloned from there."] : []),
+    ...(fetches || publishes
+      ? [
+          "# CI never clones a repository on Entire: a Depot CI job's token reaches only the repository it",
+          "# runs for. The CI of a repository others read publishes every pushed commit as a git bundle to",
+          `# Depot's registry, at $${variable}, which every job of the organisation reaches with the token`,
+          "# Depot CI injects, and checkout fetches the bundle of the commit siblings.lock pins.",
+          ...(github.length > 0 ? ["# A sibling on GitHub is cloned from there."] : []),
+          ...(fetches && bundled
+            ? ["# checkout waits up to SIBLINGS_WAIT_SECONDS (600) for a bundle its sibling's CI has not", "# published yet."]
+            : []),
+        ]
+      : []),
     "set -eu",
     ...toTopLevel(
       reads ? "Not in a git work tree: .agents/siblings pins the siblings of a clone." : "Not in a git work tree: .agents/siblings publishes the bundles of a clone.",
     ),
-    ...(reads ? [`siblings=${sq(siblings.join(" "))}`, `github=${sq(github.join(" "))}`, "lock=siblings.lock"] : []),
+    ...(reads
+      ? [
+          `siblings=${sq(siblings.join(" "))}`,
+          ...(fetches ? [`github=${sq(github.join(" "))}`] : []),
+          ...(looksUp ? [`bundled=${sq(siblingsOnEntire(manifest).join(" "))}`] : []),
+          "lock=siblings.lock",
+          `header=${sq(header)}`,
+        ]
+      : []),
     ...(publishes ? [`self=${sq(path.basename(repo))}`] : []),
     "",
-    "die() {",
+    "# problem <what> [<next step>...]: what is wrong, and each thing to do about it.",
+    "problem() {",
     "  printf '✗ %s\\n' \"$1\" >&2",
-    '  [ -z "${2:-}" ] || printf \'  %s\\n\' "$2" >&2',
-    "  exit 1",
+    "  shift",
+    "  for step in \"$@\"; do printf '  %s\\n' \"$step\" >&2; done",
     "}",
+    'die() { problem "$@"; exit 1; }',
     "",
     ...(reads
       ? [
-          'pinned() { [ -f "$lock" ] && awk -v n="$1" \'$1 == n { print $2 }\' "$lock"; }',
+          "# Where a terminal shows colour, a warning is orange.",
+          "if [ -t 2 ] && [ -z \"${NO_COLOR:-}\" ]; then on=$(printf '\\033[38;5;208m'); off=$(printf '\\033[0m'); else on=\"\"; off=\"\"; fi",
+          "",
+          "# warn <what> [<next step>...]: a problem that stops nothing.",
+          "warn() {",
+          "  printf '%s! %s%s\\n' \"$on\" \"$1\" \"$off\" >&2",
+          "  shift",
+          "  for step in \"$@\"; do printf '  %s\\n' \"$step\" >&2; done",
+          "}",
+          "",
+          "# git in ../<name>. A hook runs with GIT_DIR and GIT_INDEX_FILE naming this clone, which the",
+          "# sibling's git would otherwise read and write as its own.",
+          "sib() {",
+          '  sib_dir="../$1"',
+          "  shift",
+          "  (",
+          "    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX",
+          '    git --no-pager -C "$sib_dir" "$@"',
+          "  )",
+          "}",
+          'there() { [ -e "../$1/.git" ]; }',
+          "head_of() { sib \"$1\" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null; }",
+          'dirty() { [ -n "$(sib "$1" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null)" ]; }',
+          'has() { sib "$1" cat-file -e "$2^{commit}" 2>/dev/null; }',
+          "# held <name> <commit>: a remote branch of ../<name> that holds <commit>, origin/main where it does.",
+          "held() {",
+          "  held_by=$(sib \"$1\" branch -r --contains \"$2\" 2>/dev/null | sed 's/^[* ]*//; / -> /d') || held_by=\"\"",
+          "  printf '%s\\n' \"$held_by\" | grep -x origin/main || printf '%s\\n' \"$held_by\" | sed -n 1p",
+          "}",
+          'pushed() { [ -n "$(held "$1" "$2")" ]; }',
+          "short() { if [ -n \"$1\" ]; then printf '%s\\n' \"$1\" | cut -c1-7; else echo none; fi; }",
+          'count() { if [ "$1" = 1 ]; then echo "1 commit"; else echo "$1 commits"; fi; }',
+          "# named <name> [<name>...]: whether the first is among the others.",
+          "named() {",
+          "  named_one=$1",
+          "  shift",
+          '  case " $* " in *" $named_one "*) return 0 ;; esac',
+          "  return 1",
+          "}",
+          "",
+          "# subjects <name> <range>: the commits of <range> in ../<name>, one line each, the newest 20.",
+          "subjects() {",
+          '  subjects_n=$(sib "$1" rev-list --count "$2" 2>/dev/null) || subjects_n=0',
+          "  sib \"$1\" log --no-color --oneline --no-decorate -n 20 \"$2\" 2>/dev/null | sed 's/^/    /'",
+          '  [ "$subjects_n" -le 20 ] || echo "    ... and $((subjects_n - 20)) more"',
+          "}",
+          "",
+          "# compare <name> <from> <to>: where <to> stands from <from> in ../<name>, in $rel: same, ahead,",
+          "# behind, diverged, or unknown where ../<name> lacks either. $rel_n counts the commits only <to>",
+          "# has, or only <from> has where <to> is behind; $rel_back, those only <from> has where they diverged.",
+          "compare() {",
+          "  rel_n=0",
+          "  rel_back=0",
+          '  if [ "$2" = "$3" ]; then',
+          "    rel=same",
+          '  elif ! has "$1" "$2" || ! has "$1" "$3"; then',
+          "    rel=unknown",
+          '  elif sib "$1" merge-base --is-ancestor "$2" "$3"; then',
+          "    rel=ahead",
+          '    rel_n=$(sib "$1" rev-list --count "$2..$3")',
+          '  elif sib "$1" merge-base --is-ancestor "$3" "$2"; then',
+          "    rel=behind",
+          '    rel_n=$(sib "$1" rev-list --count "$3..$2")',
+          "  else",
+          "    rel=diverged",
+          '    rel_n=$(sib "$1" rev-list --count "$2..$3")',
+          '    rel_back=$(sib "$1" rev-list --count "$3..$2")',
+          "  fi",
+          "}",
+          "",
+          "# move <name> <from> <to>: how the pin of <name> moves, and the commits it moves over.",
+          "move() {",
+          '  if [ -z "$2" ]; then',
+          '    echo "$lock: $1 pinned at $(short "$3")"',
+          "    return 0",
+          "  fi",
+          '  compare "$1" "$2" "$3"',
+          "  case $rel in",
+          '    same) echo "$lock: $1 stays at $(short "$3")" ;;',
+          "    ahead)",
+          '      echo "$lock: $1 $(short "$2") -> $(short "$3"), $(count "$rel_n") forward:"',
+          '      subjects "$1" "$2..$3"',
+          "      ;;",
+          "    behind)",
+          '      echo "$lock: $1 $(short "$2") -> $(short "$3"), $(count "$rel_n") back:"',
+          '      subjects "$1" "$3..$2"',
+          "      ;;",
+          "    diverged)",
+          '      echo "$lock: $1 $(short "$2") -> $(short "$3"), onto another line of history that leaves $(count "$rel_back") behind:"',
+          '      subjects "$1" "$2..$3"',
+          "      ;;",
+          '    *) echo "$lock: $1 $(short "$2") -> $(short "$3"), from a commit ../$1 does not have" ;;',
+          "  esac",
+          "}",
+          "",
+          "# The text of siblings.lock, where it exists, and the commit a lock's text pins a sibling at.",
+          'lock_text() { [ ! -f "$lock" ] || cat "$lock"; }',
+          "pin_of() { printf '%s\\n' \"$1\" | awk -v n=\"$2\" '!/^#/ && $1 == n { print $2; exit }'; }",
+          "",
+          "# well_formed <lock text> <label>: dies unless each of its lines pins one full commit of a",
+          "# sibling, and no sibling twice.",
+          "well_formed() {",
+          "  wf_bad=$(printf '%s\\n' \"$1\" | awk -v s=\" $siblings \" '",
+          "    /^#/ || NF == 0 { next }",
+          '    NF != 2 || $2 !~ /^[0-9a-f]+$/ || length($2) != 40 { print "has a line that is not <repository> <full commit>: " $0; exit }',
+          '    index(s, " " $1 " ") == 0 { print "pins " $1 ", which .agents/manifest.json does not list as a sibling"; exit }',
+          "    seen[$1]++ { print \"pins \" $1 \" twice\"; exit }')",
+          '  [ -z "$wf_bad" ] || die "$2 $wf_bad." "sh .agents/siblings pin"',
+          "}",
+          "",
+          "# pins_every <lock text> <label>: dies unless it pins every sibling.",
+          "pins_every() {",
+          "  for every_name in $siblings; do",
+          '    [ -n "$(pin_of "$1" "$every_name")" ] || die "$2 pins no commit for $every_name." "sh .agents/siblings pin $every_name"',
+          "  done",
+          "}",
           "",
           "check() {",
-          '  [ -f "$lock" ] || die "$lock is missing, so CI cannot know which sibling commits to test against." "sh .agents/siblings pin"',
-          "  for name in $siblings; do",
-          '    [ -n "$(pinned "$name")" ] || die "$lock pins no commit for $name." "sh .agents/siblings pin $name"',
-          "  done",
-          "  for name in $(awk '!/^#/ && NF { print $1 }' \"$lock\"); do",
-          '    case " $siblings " in *" $name "*) ;; *) die "$lock pins $name, which .agents/manifest.json does not list as a sibling." "sh .agents/siblings pin" ;; esac',
+          `  [ -f "$lock" ] || die "${missingLock}" "sh .agents/siblings pin"`,
+          '  well_formed "$(lock_text)" "$lock"',
+          '  pins_every "$(lock_text)" "$lock"',
+          "}",
+          "",
+          "# relock <lock text> [<name>...]: a lock with each named sibling at the HEAD of ../<name>, and",
+          "# every other at its pin in <lock text>.",
+          "relock() {",
+          "  relock_from=$1",
+          "  shift",
+          "  printf '%s\\n' \"$header\"",
+          "  for relock_name in $siblings; do",
+          '    if named "$relock_name" "$@"; then',
+          '      relock_at=$(head_of "$relock_name") || relock_at=""',
+          "    else",
+          '      relock_at=$(pin_of "$relock_from" "$relock_name")',
+          "    fi",
+          '    [ -n "$relock_at" ] || die "$lock pins no commit for $relock_name yet." "sh .agents/siblings pin $relock_name"',
+          "    printf '%s %s\\n' \"$relock_name\" \"$relock_at\"",
           "  done",
           "}",
           "",
+          "# push_hint <name>: the command that pushes the HEAD of ../<name> to a branch.",
+          "push_hint() {",
+          '  if hint_branch=$(sib "$1" symbolic-ref -q --short HEAD); then',
+          '    echo "git -C ../$1 push origin $hint_branch"',
+          "  else",
+          '    echo "git -C ../$1 push origin HEAD:refs/heads/<branch>"',
+          "  fi",
+          "}",
+          "",
+          "# pinnable <name> <commit> <then> [<or>]: dies unless ../<name> is clean and a remote branch holds",
+          "# <commit>, saying what to do and then what.",
+          "pinnable() {",
+          '  if dirty "$1"; then',
+          `    die "../$1 has uncommitted or untracked files, which ${unreachable}." "Commit them on a branch and push it, then $3." \${4:+"$4"}`,
+          "  fi",
+          `  pushed "$1" "$2" || die "../$1 is at $(short "$2"), which no remote branch holds, so ${unreachable} it." "$(push_hint "$1")   (any branch will do), then $3." \${4:+"$4"}`,
+          "}",
+          "",
+          "# pin [<name>...]: each sibling whose HEAD moved from its pin, or each one named, pinned at its HEAD.",
           "pin() {",
-          '  for name in "$@"; do',
-          '    case " $siblings " in *" $name "*) ;; *) die "$name is not a sibling of this repository: $siblings" ;; esac',
+          '  for pin_name in "$@"; do',
+          '    case " $siblings " in *" $pin_name "*) ;; *) die "$pin_name is not a sibling of this repository: $siblings" ;; esac',
           "  done",
-          "  out=$(mktemp)",
-          "  {",
-          "    printf '# The sibling commits CI tests this repository against. Written by `sh .agents/siblings pin`.\\n'",
-          "    for name in $siblings; do",
-          '      if [ "$#" -eq 0 ] || case " $* " in *" $name "*) true ;; *) false ;; esac; then',
-          '        dir="../$name"',
-          '        [ -e "$dir/.git" ] || die "../$name is not checked out." "sh .agents/setup"',
-          '        [ -z "$(git -C "$dir" status --porcelain --untracked-files=normal)" ] || die "../$name has uncommitted or untracked files, which CI could never fetch." "Commit them on a branch and push it, then pin again."',
-          '        commit=$(git -C "$dir" rev-parse HEAD)',
-          '        [ -n "$(git -C "$dir" branch -r --contains "$commit" 2>/dev/null)" ] || die "../$name is at $commit, which no remote branch holds." "Push it (any branch will do), then pin again."',
-          "      else",
-          '        commit=$(pinned "$name")',
-          '        [ -n "$commit" ] || die "$lock pins no commit for $name yet." "sh .agents/siblings pin $name"',
-          "      fi",
-          "      printf '%s %s\\n' \"$name\" \"$commit\"",
-          "    done",
-          '  } >"$out" || { rm -f "$out"; exit 1; }',
-          '  mv "$out" "$lock"',
-          '  cat "$lock"',
+          "  pin_was=$(lock_text)",
+          '  moving=""',
+          "  for pin_name in $siblings; do",
+          '    if [ "$#" -gt 0 ] && ! named "$pin_name" "$@"; then continue; fi',
+          '    if ! there "$pin_name"; then',
+          '      if [ "$#" -gt 0 ] || [ -z "$(pin_of "$pin_was" "$pin_name")" ]; then die "../$pin_name is not checked out." "sh .agents/setup"; fi',
+          '      echo "../$pin_name is not checked out: its pin stays."',
+          "      continue",
+          "    fi",
+          '    pin_at=$(head_of "$pin_name") || die "../$pin_name has no commit to pin yet."',
+          '    if [ "$#" -eq 0 ] && [ "$pin_at" = "$(pin_of "$pin_was" "$pin_name")" ]; then',
+          '      if dirty "$pin_name"; then echo "../$pin_name has uncommitted or untracked files: its pin is its HEAD, without them."; fi',
+          "      continue",
+          "    fi",
+          '    pinnable "$pin_name" "$pin_at" "pin again"',
+          '    moving="$moving $pin_name"',
+          "  done",
+          "  # shellcheck disable=SC2086 # one word per sibling",
+          '  pin_now=$(relock "$pin_was" $moving) || exit 1',
+          "  [ \"$pin_now\" = \"$pin_was\" ] || printf '%s\\n' \"$pin_now\" >\"$lock\"",
+          '  if [ -z "$moving" ]; then',
+          '    echo "Each sibling checked out beside this one is at its pin."',
+          "    return 0",
+          "  fi",
+          '  for pin_name in $moving; do move "$pin_name" "$(pin_of "$pin_was" "$pin_name")" "$(pin_of "$pin_now" "$pin_name")"; done',
           "}",
           "",
+          "# sync: before a commit, each sibling whose HEAD moved forward from the pin that commit carries",
+          "# is pinned at its HEAD, and siblings.lock staged, so the commit pins what it was tested against.",
+          "# A commit that changes siblings.lock itself, or concludes a merge, keeps the pins it sets; a",
+          "# sibling behind or diverged from its pin stops the commit, as pinning it would move the pin back.",
+          "sync_lock() {",
+          "  allow=$(printf '%s\\n' \"${SIBLINGS_ALLOW_DRIFT:-}\" | tr ',' ' ')",
+          "  for sync_name in $allow; do",
+          '    case " $siblings " in *" $sync_name "*) ;; *) warn "SIBLINGS_ALLOW_DRIFT names $sync_name, which is not a sibling of this repository: $siblings" ;; esac',
+          "  done",
+          "  # The lock this commit carries: the one in the index git commits from, else the working tree's.",
+          '  if sync_staged=$(git show ":$lock" 2>/dev/null); then',
+          "    sync_index=$sync_staged",
+          "    sync_tracked=yes",
+          "  else",
+          '    sync_index=""',
+          "    sync_tracked=no",
+          "    sync_staged=$(lock_text)",
+          "  fi",
+          '  sync_head=$(git show "HEAD:$lock" 2>/dev/null) || sync_head=""',
+          '  if [ "$sync_index" != "$sync_head" ]; then',
+          '    echo "$lock changes in this commit, which keeps the pins it sets."',
+          "    return 0",
+          "  fi",
+          "  if git rev-parse -q --verify MERGE_HEAD >/dev/null; then",
+          '    echo "This commit concludes a merge, which keeps the pins of $lock as the merge sets them."',
+          "    return 0",
+          "  fi",
+          '  moving=""',
+          "  for sync_name in $siblings; do",
+          '    sync_was=$(pin_of "$sync_staged" "$sync_name")',
+          '    if ! there "$sync_name"; then',
+          '      if [ -n "$sync_was" ]; then',
+          `        echo "../$sync_name is not checked out beside this one: its pin stays at $(short "$sync_was")${notHere}."`,
+          "      else",
+          '        echo "../$sync_name is not checked out beside this one, and nothing pins it yet."',
+          "      fi",
+          "      continue",
+          "    fi",
+          '    sync_at=$(head_of "$sync_name") || sync_at=""',
+          '    [ "$sync_at" != "$sync_was" ] || continue',
+          "    # shellcheck disable=SC2086 # one word per name",
+          '    if named "$sync_name" $allow; then',
+          '      echo "SIBLINGS_ALLOW_DRIFT: ../$sync_name is at $(short "$sync_at"), and its pin stays at $(short "$sync_was")."',
+          "      continue",
+          "    fi",
+          '    [ -n "$sync_at" ] || die "../$sync_name has no commit to pin yet."',
+          '    if [ -n "$sync_was" ]; then',
+          '      compare "$sync_name" "$sync_was" "$sync_at"',
+          '      sync_leave="Or leave its pin where it is: SIBLINGS_ALLOW_DRIFT=$sync_name git commit ..."',
+          '      sync_back="To pin it back on purpose: sh .agents/siblings pin $sync_name && git add $lock, then commit again."',
+          '      sync_bring="Bring ../$sync_name to its pin, then commit again: git -C ../$sync_name switch --detach $sync_was, or pull its branch."',
+          "      case $rel in",
+          "        ahead) ;;",
+          '        behind) die "../$sync_name is at $(short "$sync_at"), $(count "$rel_n") behind its pin $(short "$sync_was"), and a commit only moves a pin forward." "$sync_bring" "$sync_back" "$sync_leave" ;;',
+          '        diverged) die "../$sync_name is at $(short "$sync_at"), which diverged from its pin $(short "$sync_was") ($(count "$rel_n") only here, $(count "$rel_back") only at the pin), and a commit only moves a pin forward." "$sync_bring" "$sync_back" "$sync_leave" ;;',
+          '        *) die "../$sync_name does not have its pin $(short "$sync_was"), so whether its HEAD moves the pin forward is not known." "git -C ../$sync_name fetch, then commit again." "$sync_leave" ;;',
+          "      esac",
+          "    fi",
+          '    pinnable "$sync_name" "$sync_at" "commit again" "Or leave its pin where it is: SIBLINGS_ALLOW_DRIFT=$sync_name git commit ..."',
+          '    moving="$moving $sync_name"',
+          "  done",
+          '  [ -n "$moving" ] || return 0',
+          "  # shellcheck disable=SC2086 # one word per sibling",
+          '  sync_now=$(relock "$sync_staged" $moving) || exit 1',
+          "  # `git commit <paths>` commits from an index of its own, next-index-<pid>.lock: what is staged",
+          "  # there is committed, and the index git keeps afterwards never hears of it.",
+          '  case "${GIT_INDEX_FILE:-}" in',
+          "    next-index-*.lock | */next-index-*.lock)",
+          '      sync_moves=""',
+          '      for sync_name in $moving; do sync_moves="$sync_moves, $sync_name $(short "$(pin_of "$sync_staged" "$sync_name")") -> $(short "$(pin_of "$sync_now" "$sync_name")")"; done',
+          "      # shellcheck disable=SC2086 # one word per sibling",
+          '      die "$lock must move (${sync_moves#, }), and \\`git commit <paths>\\` commits from an index of its own, which this hook cannot stage it into." \\',
+          '        "sh .agents/siblings pin$moving" \\',
+          '        "Then commit again with $lock among the paths: git commit <paths> $lock" \\',
+          "        \"Or leave the pins where they are: SIBLINGS_ALLOW_DRIFT=$(echo $moving | tr ' ' ',') git commit <paths>\"",
+          "      ;;",
+          "  esac",
+          "  sync_current=$(lock_text)",
+          '  if [ "$sync_tracked" = yes ] && [ "$sync_current" != "$sync_staged" ] && [ "$sync_current" != "$sync_now" ]; then',
+          '    die "$lock has changes that are not staged, which pinning here would overwrite." "Stage them (git add $lock) or drop them (git restore $lock), then commit again."',
+          "  fi",
+          "  printf '%s\\n' \"$sync_now\" >\"$lock\"",
+          '  git add -- "$lock"',
+          '  for sync_name in $moving; do move "$sync_name" "$(pin_of "$sync_staged" "$sync_name")" "$(pin_of "$sync_now" "$sync_name")"; done',
+          '  echo "$lock is staged: this commit pins the sibling commits it was tested against."',
+          "}",
+          "",
+          "# row <label> <text>: a line of status.",
+          "row() { printf '  %-7s %s\\n' \"$1\" \"$2\"; }",
+          "",
+          "# status: each pin beside the HEAD of its sibling, whether the sibling has uncommitted work,",
+          `# whether a remote branch holds the pin${statusCi}. Reads only.`,
+          "status() {",
+          "  status_text=$(lock_text)",
+          '  well_formed "$status_text" "$lock"',
+          '  if [ ! -f "$lock" ]; then',
+          '    echo "$lock is missing: no sibling is pinned yet (sh .agents/siblings pin)."',
+          '  elif [ -n "$(git --no-optional-locks status --porcelain -- "$lock" 2>/dev/null)" ]; then',
+          `    echo "$lock has changes not committed yet${committedNote}."`,
+          "  fi",
+          "  for status_name in $siblings; do",
+          '    status_pin=$(pin_of "$status_text" "$status_name")',
+          '    echo ""',
+          '    echo "$status_name"',
+          '    if [ -z "$status_pin" ]; then',
+          '      row pin "none (sh .agents/siblings pin $status_name)"',
+          '    elif there "$status_name" && has "$status_name" "$status_pin"; then',
+          "      row pin \"$(sib \"$status_name\" log --no-color -1 --format='%h %s' \"$status_pin\")\"",
+          "    else",
+          '      row pin "$(short "$status_pin")"',
+          "    fi",
+          '    if ! there "$status_name"; then',
+          '      row HEAD "none here: ../$status_name is not checked out"',
+          "      continue",
+          "    fi",
+          '    status_at=$(head_of "$status_name") || status_at=""',
+          '    if [ -z "$status_at" ]; then',
+          '      row HEAD "none: ../$status_name has no commit"',
+          '    elif [ -z "$status_pin" ]; then',
+          '      row HEAD "$(short "$status_at"), not pinned"',
+          "    else",
+          '      compare "$status_name" "$status_pin" "$status_at"',
+          "      case $rel in",
+          '        same) row HEAD "at the pin" ;;',
+          "        ahead)",
+          '          row HEAD "$(short "$status_at"), $(count "$rel_n") ahead of the pin:"',
+          '          subjects "$status_name" "$status_pin..$status_at"',
+          "          ;;",
+          "        behind)",
+          '          row HEAD "$(short "$status_at"), $(count "$rel_n") behind the pin:"',
+          '          subjects "$status_name" "$status_at..$status_pin"',
+          "          ;;",
+          '        diverged) row HEAD "$(short "$status_at"), diverged from the pin: $(count "$rel_n") only here, $(count "$rel_back") only at the pin" ;;',
+          '        *) row HEAD "$(short "$status_at"), and ../$status_name does not have the pin (git -C ../$status_name fetch)" ;;',
+          "      esac",
+          "    fi",
+          '    if dirty "$status_name"; then row tree "uncommitted or untracked files"; else row tree clean; fi',
+          '    [ -n "$status_pin" ] || continue',
+          '    if ! has "$status_name" "$status_pin"; then',
+          '      row pushed "not known: ../$status_name does not have the pin"',
+          '    elif status_held=$(held "$status_name" "$status_pin") && [ -n "$status_held" ]; then',
+          '      row pushed "yes, on $status_held"',
+          "    else",
+          `      row pushed "no: no remote branch holds the pin, so ${unreachable} it"`,
+          "    fi",
+          ...(looksUp ? [
+            '    case " $bundled " in',
+            '      *" $status_name "*)',
+            '        ci_run "$status_name" "$status_pin"',
+            "        case $ci in",
+            '          none) row CI "never ran on the pin, so no bundle of it exists" ;;',
+            '          unknown) row CI "not checked: $ci_why" ;;',
+            '          *) row CI "$ci on the pin (run $ci_id)" ;;',
+            "        esac",
+            "        ;;",
+            "    esac",
+          ] : []),
+          "  done",
+          "}",
+          "",
+          "# verify [<commit>...]: before a push, siblings.lock as each pushed commit holds it, or as the",
+          `# working tree holds it with no commit named. Exits 1 where a pin could never reach ${reach}.`,
+          "verify() {",
+          "  verify_blocked=no",
+          '  verify_seen=" "',
+          '  [ "$#" -gt 0 ] || set -- ""',
+          '  for verify_commit in "$@"; do',
+          '    if [ -z "$verify_commit" ]; then',
+          '      [ -f "$lock" ] || continue',
+          "      verify_text=$(lock_text)",
+          "      verify_label=$lock",
+          "    else",
+          "      # A commit without a lock pins nothing.",
+          '      verify_text=$(git show "$verify_commit:$lock" 2>/dev/null) || continue',
+          '      verify_label="$lock at $(short "$verify_commit")"',
+          "    fi",
+          '    well_formed "$verify_text" "$verify_label"',
+          '    pins_every "$verify_text" "$verify_label"',
+          "    for verify_name in $siblings; do",
+          '      verify_pin=$(pin_of "$verify_text" "$verify_name")',
+          '      case "$verify_seen" in *" $verify_name@$verify_pin "*) continue ;; esac',
+          '      verify_seen="$verify_seen$verify_name@$verify_pin "',
+          '      fetchable "$verify_name" "$verify_pin" || verify_blocked=yes',
+          "    done",
+          "  done",
+          '  [ "$verify_blocked" = no ] || exit 1',
+          "}",
+          "",
+          `# fetchable <name> <commit>: says what stops <commit> reaching ${reach}, and returns 1 where something does.`,
+          "fetchable() {",
+          '  if ! there "$1"; then',
+          '    echo "../$1 is not checked out, so its pin $(short "$2") is not checked here."',
+          "    return 0",
+          "  fi",
+          '  if ! has "$1" "$2"; then',
+          '    warn "$1 is pinned at $(short "$2"), which ../$1 does not have, so whether a remote branch holds it is not checked." "git -C ../$1 fetch, then push again to check it."',
+          '  elif ! pushed "$1" "$2"; then',
+          `    problem "$1 is pinned at $(short "$2"), which no remote branch of ../$1 holds, so ${unreachable} it." "git -C ../$1 push origin $2:refs/heads/<branch>   (any branch will do), then push again."`,
+          "    return 1",
+          "  fi",
+          ...(looksUp ? [
+            '  case " $bundled " in *" $1 "*) ;; *) return 0 ;; esac',
+            '  ci_run "$1" "$2"',
+            "  case $ci in",
+            "    finished) ;;",
+            "    queued | running) warn \"$1 is pinned at $(short \"$2\"), where its CI is $ci (run $ci_id). CI's checkout here waits for the bundle that run publishes.\" ;;",
+            "    failed | cancelled)",
+            '      warn "$1 is pinned at $(short "$2"), where its CI $ci (run $ci_id)." \\',
+            '        "Its first step publishes the bundle, so CI here can almost certainly fetch it still. Read the run: depot ci logs $ci_id"',
+            "      ;;",
+            "    none)",
+            '      problem "$1 is pinned at $(short "$2"), which its CI never ran on, so no bundle of it exists for CI here to fetch." \\',
+            '        "Pushed a moment ago? Wait for its run to start, then push again." \\',
+            '        "Else push it to a branch of its own, which runs its CI: git -C ../$1 push origin $2:refs/heads/<branch>" \\',
+            '        "Or pin a commit its CI ran on: sh .agents/siblings pin $1"',
+            "      return 1",
+            "      ;;",
+            '    unknown) warn "$1 is pinned at $(short "$2"), and whether its CI ran there is not checked: $ci_why." ;;',
+            '    *) warn "$1 is pinned at $(short "$2"), where its CI run is $ci (run $ci_id)." ;;',
+            "  esac",
+          ] : []),
+          "  return 0",
+          "}",
+          "",
+          ...(looksUp ? [
+            "# ci_run <name> <commit>: the latest CI run of ../<name> on <commit>, as Depot lists it. $ci is its",
+            "# status (queued, running, finished, failed or cancelled) and $ci_id its id; or $ci is none where",
+            "# its CI never ran on <commit>, or unknown where Depot cannot say, and $ci_why says why.",
+            "ci_run() {",
+            "  ci=unknown",
+            '  ci_id=""',
+            '  ci_why=""',
+            '  ci_url=$(sib "$1" remote get-url origin 2>/dev/null) || ci_url=""',
+            '  case "$ci_url" in',
+            '    */et/*/*) ci_repo="et/${ci_url#*/et/}" ;;',
+            "    *)",
+            '      ci_why="../$1 has no origin on Entire to look its CI up by"',
+            "      return 0",
+            "      ;;",
+            "  esac",
+            "  ci_repo=${ci_repo%/}",
+            "  ci_repo=${ci_repo%.git}",
+            '  ci_depot=$(command -v depot 2>/dev/null) || ci_depot=$(mise which depot 2>/dev/null) || ci_depot=""',
+            '  if [ -z "$ci_depot" ]; then',
+            '    ci_why="depot is not installed (mise.toml pins it: mise install)"',
+            "    return 0",
+            "  fi",
+            "  # Every status: with none named, depot lists queued and running runs alone.",
+            '  if ! ci_out=$("$ci_depot" ci run list --repo "$ci_repo" --sha "$2" --status queued --status running --status finished --status failed --status cancelled -n 1 --output json </dev/null 2>&1); then',
+            "    ci_why=\"depot cannot list its CI runs: $(printf '%s\\n' \"$ci_out\" | sed -n 1p)\"",
+            "    return 0",
+            "  fi",
+            "  # One key and its value a line, whether depot prints its JSON over many lines or one: the first",
+            "  # status is the first run's, the latest.",
+            "  ci_out=$(printf '%s\\n' \"$ci_out\" | tr ',{}' '\\n\\n\\n')",
+            "  ci=$(printf '%s\\n' \"$ci_out\" | sed -n 's/^[[:space:]]*\"status\":[[:space:]]*\"\\([a-z_]*\\)\".*/\\1/p' | sed -n 1p)",
+            "  ci_id=$(printf '%s\\n' \"$ci_out\" | sed -n 's/^[[:space:]]*\"run_id\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' | sed -n 1p)",
+            '  [ -n "$ci" ] || ci=none',
+            "}",
+            "",
+            "",
+          ] : []),
         ]
       : []),
-    ...(bundled || publishes
+    ...((fetches && bundled) || publishes
       ? [
           "# The registry, logged in to once per job with the token Depot CI injects.",
           "registry() {",
@@ -1294,18 +1912,41 @@ function siblingsScript(repo, manifest) {
           "",
         ]
       : []),
-    ...(reads && bundled
+    ...(fetches && bundled
       ? [
           "# ../<name> at <commit>, from the bundle its own CI published, with origin/main where its main is now.",
+          "# A bundle its CI has not published yet is waited for, SIBLINGS_WAIT_SECONDS at most, polling",
+          "# every 15 seconds.",
           "fetch_bundle() {",
           "  registry",
           "  # Inside the clone, as for publish: mise's shim resolves oras from here.",
           '  work="$(git rev-parse --absolute-git-dir)/mountaya/siblings/$1"',
           '  rm -rf "$work"',
           '  mkdir -p "$work"',
-          `  if ! out=$(oras pull --output "$work/at" "$${variable}/$1:$2" 2>&1); then`,
+          "  fetched=no",
+          `  if out=$(oras pull --output "$work/at" "$${variable}/$1:$2" 2>&1); then fetched=yes; fi`,
+          "  waited=0",
+          '  if [ "$fetched" = no ]; then',
+          "    limit=${SIBLINGS_WAIT_SECONDS:-600}",
+          '    case "$limit" in \'\' | *[!0-9]*) die "SIBLINGS_WAIT_SECONDS is $limit: it must be a number of seconds." ;; esac',
+          "    [ \"$limit\" -eq 0 ] || printf 'No bundle of %s at %s yet: waiting up to %ss for its CI to publish it.\\n' \"$1\" \"$2\" \"$limit\"",
+          '    while [ "$waited" -lt "$limit" ]; do',
+          "      step=15",
+          '      [ $((limit - waited)) -ge 15 ] || step=$((limit - waited))',
+          '      sleep "$step"',
+          "      waited=$((waited + step))",
+          `      if oras manifest fetch "$${variable}/$1:$2" >/dev/null 2>&1 && out=$(oras pull --output "$work/at" "$${variable}/$1:$2" 2>&1); then`,
+          "        fetched=yes",
+          "        break",
+          "      fi",
+          "      printf '  none after %ss\\n' \"$waited\"",
+          "    done",
+          "  fi",
+          '  if [ "$fetched" = no ]; then',
           "    printf '%s\\n' \"$out\" >&2",
-          `    die "The registry holds no bundle of $1 at $2." "$1's CI publishes one for every pushed commit: wait for its run on $2 to pass its publish step, or re-run it."`,
+          '    waited_for=""',
+          '    [ "$waited" -eq 0 ] || waited_for=", after ${waited}s of waiting for one"',
+          `    die "The registry holds no bundle of $1 at $2\${waited_for:-}." "$1's CI publishes one as the first step of every run: re-run its CI on $2, or re-pin $1 at a commit its CI ran on (sh .agents/siblings pin $1)."`,
           "  fi",
           `  if ! out=$(oras pull --output "$work/main" "$${variable}/$1:main" 2>&1); then`,
           "    printf '%s\\n' \"$out\" >&2",
@@ -1319,13 +1960,13 @@ function siblingsScript(repo, manifest) {
           "",
         ]
       : []),
-    ...(reads
+    ...(fetches
       ? [
           "checkout() {",
           "  check",
           "  for name in $siblings; do",
           '    [ ! -e "../$name" ] || die "../$name already exists, and checkout never overwrites one."',
-          '    commit=$(pinned "$name")',
+          '    commit=$(pin_of "$(lock_text)" "$name")',
           "    printf '%s at %s\\n' \"$name\" \"$commit\"",
           '    case " $github " in',
           `      *" $name "*) git clone --quiet --no-checkout ${sq(baseline.forge.githubWeb)}/"$name.git" "../$name" ;;`,
@@ -1338,7 +1979,8 @@ function siblingsScript(repo, manifest) {
         ]
       : []),
     'case "${1:-}" in',
-    ...(reads ? ['  pin) shift; pin "$@" ;;', "  check) check ;;", "  checkout) checkout ;;"] : []),
+    ...(reads ? ['  pin) shift; pin "$@" ;;', "  check) check ;;", "  status) status ;;", "  sync) sync_lock ;;", '  verify) shift; verify "$@" ;;'] : []),
+    ...(fetches ? ["  checkout) checkout ;;"] : []),
     ...(publishes ? ["  publish) publish ;;"] : []),
     "  -h | --help) sed -n '2,/^set -eu$/p' \"$0\" | sed -n 's/^# \\{0,1\\}//p' ;;",
     `  *) die "Usage: sh .agents/siblings ${usage}" ;;`,
@@ -1439,7 +2081,7 @@ function commonShell() {
   ].join("\n");
 }
 
-function installHook(hooks) {
+function installHook(hooks, manifest) {
   return [
     "#!/bin/sh",
     `# ${GENERATED}`,
@@ -1452,6 +2094,13 @@ function installHook(hooks) {
     "# a hook it finds there as <hook>.pre-entire (its own runs first), and records",
     "# nothing once git looks for hooks anywhere else. Its Brain plugin chains pre-push",
     "# the same way, as <hook>.pre-entire-brain.",
+    ...(hooks.includes("pre-push")
+      ? [
+          "#",
+          "# It removes the pre-push hooks no hook of that chain runs any more, where each was",
+          "# Entire's, Brain's or its own; a hook none of them wrote stays where it is.",
+        ]
+      : []),
     "set -eu",
     ...toTopLevel("Not in a git work tree: .githooks/install wires the hooks of a clone."),
     'hooks="$(git rev-parse --git-common-dir)/hooks"',
@@ -1492,7 +2141,9 @@ function installHook(hooks) {
         ]
       : []),
     "# What an earlier version installed: a post-push run from reference-transaction, and the",
-    "# stamps and log it kept. The gate runs in CI now, so they go.",
+    manifest.runner === "none"
+      ? "# stamps and log it kept. Nothing runs the gate after a push any more, so they go."
+      : "# stamps and log it kept. The gate runs in CI now, so they go.",
     "# shellcheck disable=SC2043 # one hook today, and the list is where the next one goes",
     `for old in ${STALE_HOOKS.join(" ")}; do`,
     '  if ours "$hooks/$old"; then rm -f "$hooks/$old" && printf \'removed %s\\n\' "$hooks/$old"; fi',
@@ -1527,9 +2178,13 @@ function installHook(hooks) {
           "  fi",
           "done",
           'stub pre-push "$at"',
-          "# Copies of this hook a rechaining left where nothing runs them any more.",
+          "# What no hook of the chain runs any more: copies of this hook a rechaining left, and",
+          "# Entire's or Brain's own hooks moved aside where nothing chains them. A hook none of",
+          "# them wrote stays.",
+          'chain="$seen$at "',
           'for old in "$hooks"/pre-push.*; do',
-          '  if [ "$old" != "$at" ] && ours "$old"; then',
+          '  case "$chain" in *" $old "*) continue ;; esac',
+          '  if ours "$old" || entires "$old" || brains "$old"; then',
           '    rm -f "$old"',
           "    printf 'removed %s\\n' \"$old\"",
           "  fi",
@@ -1546,14 +2201,14 @@ function githooks(repo, manifest) {
   }
   const tasks = gateTasks(repo);
   const files = {
-    ".githooks/pre-commit": tasks.quick ? preCommitHook() : null,
+    ".githooks/pre-commit": tasks.quick ? preCommitHook(manifest) : null,
     ".githooks/pre-push": tasks.ci ? prePushHook(manifest) : null,
     // Rendered by an earlier version, and removed wherever they are still found.
     ".githooks/reference-transaction": null,
     ".githooks/post-push": null,
   };
   const hooks = ["pre-commit", "pre-push"].filter((hook) => files[`.githooks/${hook}`]);
-  files[".githooks/install"] = hooks.length > 0 ? installHook(hooks) : null;
+  files[".githooks/install"] = hooks.length > 0 ? installHook(hooks, manifest) : null;
   // The gate runs in CI, except where the manifest says no runner can build this repository.
   files[".depot/workflows/ci.yml"] = tasks.ci && manifest.runner !== "none" ? ciWorkflow(repo, manifest, tasks) : null;
   files[".agents/siblings"] = (manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? siblingsScript(repo, manifest) : null;
@@ -1571,15 +2226,18 @@ function githooks(repo, manifest) {
   if (!files[".githooks/install"] || !isGitRepository(repo)) return;
   const missing = hooks.filter((hook) => !hookInstalled(repo, hook));
   const stale = STALE_HOOKS.filter((hook) => hookInstalled(repo, hook));
-  if (missing.length === 0 && stale.length === 0) return;
+  // Entire's, Brain's or this hook's copies a rechaining left where nothing runs them.
+  const orphans = hooks.includes("pre-push") ? orphanedHooks(repo, "pre-push") : [];
+  if (missing.length === 0 && stale.length === 0 && orphans.length === 0) return;
   if (CHECK) {
     if (missing.length > 0) problem(repo, `the git hooks are not installed in this clone (${missing.join(", ")}): run \`sh .githooks/install\``);
     if (stale.length > 0) problem(repo, `this clone still runs a hook nothing renders any more (${stale.join(", ")}): run \`sh .githooks/install\``);
+    if (orphans.length > 0) problem(repo, `this clone keeps pre-push hooks nothing runs any more (${orphans.join(", ")}): run \`sh .githooks/install\``);
     return;
   }
   // A rendered hook that is not wired runs nowhere, so rendering it wires it.
   const install = spawnSync("sh", [".githooks/install"], { cwd: repo, encoding: "utf8" });
-  if (install.status === 0) console.log(`  installed the git hooks (${[...missing, ...stale.map((hook) => `removed ${hook}`)].join(", ")})`);
+  if (install.status === 0) console.log(`  installed the git hooks (${[...missing, ...[...stale, ...orphans].map((hook) => `removed ${hook}`)].join(", ")})`);
   else problem(repo, `sh .githooks/install failed: ${`${install.stderr}${install.stdout}`.trim()}`);
 }
 

@@ -77,6 +77,33 @@ export function hookInstalled(repo, hook) {
   return false;
 }
 
+// The <hook>.* files no hook of that chain runs any more, walked as .githooks/install walks it:
+// Entire's, Brain's or a copy of this repository's own, left behind where a rechaining moved one
+// aside. `.githooks/install` removes them. A hook none of them wrote is never counted.
+export function orphanedHooks(repo, hook) {
+  const dir = path.join(gitCommonDir(repo), "hooks");
+  if (!exists(dir)) return [];
+  const read = (name) => fs.readFileSync(path.join(dir, name), "utf8");
+  const chain = new Set();
+  let name = hook;
+  while (exists(path.join(dir, name)) && !chain.has(name)) {
+    chain.add(name);
+    const text = read(name);
+    if (text.includes(HOOK_MARK)) break;
+    if (text.includes("# Entire CLI hooks") && text.includes(`${hook}.pre-entire`)) name = `${hook}.pre-entire`;
+    else if (text.includes("# entire-brain push hook")) name = `${name}.pre-entire-brain`;
+    else break;
+  }
+  return fs
+    .readdirSync(dir)
+    .filter((file) => file.startsWith(`${hook}.`) && !chain.has(file) && fs.statSync(path.join(dir, file)).isFile())
+    .filter((file) => {
+      const text = read(file);
+      return text.includes(HOOK_MARK) || text.includes("# Entire CLI hooks") || text.includes("# entire-brain push hook");
+    })
+    .sort();
+}
+
 // The tasks a repository's mise.toml declares, by name. Three of them are the same in
 // every repository: `ci` (the gate, which CI runs on every push), `ci:quick` (what
 // pre-commit runs) and `deploy` (what the repository's ship.yml runs on `main`).

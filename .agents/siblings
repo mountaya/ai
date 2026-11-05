@@ -14,11 +14,13 @@ top=$(git rev-parse --show-toplevel 2>/dev/null) || { printf '%s\n' 'Not in a gi
 cd "$top"
 self='ai'
 
-die() {
+# problem <what> [<next step>...]: what is wrong, and each thing to do about it.
+problem() {
   printf '✗ %s\n' "$1" >&2
-  [ -z "${2:-}" ] || printf '  %s\n' "$2" >&2
-  exit 1
+  shift
+  for step in "$@"; do printf '  %s\n' "$step" >&2; done
 }
+die() { problem "$@"; exit 1; }
 
 # The registry, logged in to once per job with the token Depot CI injects.
 registry() {
