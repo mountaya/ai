@@ -59,6 +59,7 @@ UNKEYED_PATHS = ("/v1/sessions", "/v1/organizations/lookup", "/collab", "/graphq
 RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
 IDEMPOTENCY_KEY_IN_USE = "IDEMPOTENCY_KEY_IN_USE"
 IDEMPOTENCY_ANSWER_UNAVAILABLE = "IDEMPOTENCY_ANSWER_UNAVAILABLE"
+LIMIT_REACHED = "LIMIT_REACHED"
 
 KEYS_URL = "https://app.mountaya.com/organizations"
 
@@ -223,20 +224,22 @@ def urlopen_with_retry(req, timeout):
     one answered after the write was made keeps it, and the repeat is the 409 coded
     IDEMPOTENCY_ANSWER_UNAVAILABLE. Either way the write is made once.
 
-    Repeated: a 429; a 502, 503 or 504, or a dropped connection; and a 409 coded
-    IDEMPOTENCY_KEY_IN_USE on a keyed write. Every request this helper sends is a
-    read, a POST that is safe to repeat, or a keyed write, so each of those may be
+    Repeated: a 429 but a ceiling's; a 502, 503 or 504, or a dropped connection; and a
+    409 coded IDEMPOTENCY_KEY_IN_USE on a keyed write. Every request this helper sends
+    is a read, a POST that is safe to repeat, or a keyed write, so each of those may be
     sent again. Any other answer is raised at once: a 412, a 500, and a 409 coded
     IDEMPOTENCY_ANSWER_UNAVAILABLE, whose write was made, included. That 409 is logged
     as a write that was made, so the caller reads the resource rather than sending the
-    write again under a new key.
+    write again under a new key. A 429 coded LIMIT_REACHED is a ceiling of the Map
+    Studio API, a count of something held that no wait lifts: it names no Retry-After
+    and is raised at once, never waited on, logged with what frees a place.
 
     A Retry-After on the answer replaces the drawn backoff: the wait is the seconds it
     names plus up to a second of jitter, taken only when that whole wait fits what is
     left of the call's RETRY_BUDGET, so no call waits past it. A longer one is raised
-    as it came: on a 429 from the Data API or the Tile API naming more than the whole
-    budget, that is a spent monthly allowance, which lifts when the next month begins
-    in UTC.
+    as it came: on a 429 naming more than the whole budget, that is a spent daily bound
+    or, on the Data API and the Tile API, a spent monthly allowance, which lifts at the
+    start of the organization's next billing period.
 
     A 429 from POST /v1/sessions counts refused requests: one that survives the
     schedule means the key pair keeps failing, so read it as a credential problem.
@@ -260,7 +263,10 @@ def urlopen_with_retry(req, timeout):
             in_use = error.code == 409 and keyed and IDEMPOTENCY_KEY_IN_USE in codes
             if error.code == 409 and IDEMPOTENCY_ANSWER_UNAVAILABLE in codes:
                 log("Not retrying: the write was made and its answer cannot be given again. Read the resource rather than sending the write again; extensions.metadata names the status it was answered with.")
-            if error.code not in RETRYABLE_STATUSES and not in_use:
+            ceiling = error.code == 429 and LIMIT_REACHED in codes
+            if ceiling:
+                log("Not retrying: a ceiling is reached, and no wait lifts it. extensions.metadata names it with what it allows and what is held: free a place, or change the agreement, then send the request again.")
+            if (error.code not in RETRYABLE_STATUSES and not in_use) or ceiling:
                 raise error from None
             if left == 0:
                 log(f"Giving up after {MAX_ATTEMPTS} attempts.")
@@ -274,7 +280,7 @@ def urlopen_with_retry(req, timeout):
             # budget: a Retry-After of 60 s with any jitter on top does not fit a minute.
             if delay > RETRY_BUDGET - waited:
                 if named is not None and error.code == 429 and named > RETRY_BUDGET:
-                    log(f"Not retrying: Retry-After is {named}s, longer than any call waits. On the Data API and the Tile API that is a spent monthly allowance, which lifts when the next month begins in UTC.")
+                    log(f"Not retrying: Retry-After is {named}s, longer than any call waits. That is a spent daily bound, which lifts when the next day begins in UTC, or, on the Data API and the Tile API, a spent monthly allowance, which lifts when the organization's next billing period begins.")
                 elif named is not None:
                     log(f"Not retrying: Retry-After is {named}s, a wait of {delay:.1f}s with its jitter, more than the {max(0, RETRY_BUDGET - waited):.1f}s left of this call's {RETRY_BUDGET}s budget.")
                 else:

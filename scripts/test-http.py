@@ -10,7 +10,8 @@
 #     the Data API get none;
 #   * a 429, a 502, a 503, a 504 and a 409 coded IDEMPOTENCY_KEY_IN_USE are sent
 #     again, a 412, a 500 and every other 4xx never are, a 409 coded
-#     IDEMPOTENCY_ANSWER_UNAVAILABLE, whose write was made, least of all;
+#     IDEMPOTENCY_ANSWER_UNAVAILABLE, whose write was made, least of all, and neither
+#     is a 429 coded LIMIT_REACHED, a ceiling no wait lifts;
 #   * a Retry-After is waited, plus up to a second of jitter, only while that whole
 #     wait fits the call's 60 s budget, so no call waits past a minute and a spent
 #     monthly allowance is raised at once;
@@ -254,6 +255,7 @@ print("urlopen_with_retry: what is raised")
 server, sleeps, result, logged = call([refusal(429, fields=headers(Retry_After="61"))], url="https://data.mountaya.com/graphql")
 report("a 429 naming 61 s is raised without waiting", isinstance(result, urllib.error.HTTPError) and result.code == 429 and sleeps == [], (result, sleeps))
 report("a long 429 is reported as a spent monthly allowance", "monthly allowance" in logged, logged)
+report("a spent monthly allowance is said to lift with the next billing period", "next billing period" in logged and "next month" not in logged, logged)
 
 server, sleeps, result, logged = call([refusal(429, fields=headers(Retry_After="2592000"))], url="https://data.mountaya.com/graphql")
 report("a spent monthly allowance is raised at once", isinstance(result, urllib.error.HTTPError) and len(server.sent) == 1 and sleeps == [], (result, sleeps))
@@ -284,6 +286,16 @@ for status, code, label in [
 ]:
     server, sleeps, result, logged = call([refusal(status, body=envelope(code))])
     report(label, isinstance(result, urllib.error.HTTPError) and result.code == status and len(server.sent) == 1 and sleeps == [], (result, len(server.sent)))
+
+server, sleeps, result, logged = call([refusal(429, body=envelope("LIMIT_REACHED")), Answer(status=201)])
+report("a 429 coded LIMIT_REACHED, a ceiling, is raised at once and never waited on", isinstance(result, urllib.error.HTTPError) and result.code == 429 and len(server.sent) == 1 and sleeps == [], (result, len(server.sent), sleeps))
+report("a ceiling is logged as one no wait lifts", "no wait lifts it" in logged and "Retrying" not in logged, logged)
+
+server, sleeps, result, logged = call([refusal(429, body=envelope("LIMIT_REACHED"), fields=headers(Retry_After="1")), Answer(status=201)], method="GET", url=API + "/v1/itineraries")
+report("a ceiling is not repeated even where a Retry-After rides it", isinstance(result, urllib.error.HTTPError) and result.code == 429 and len(server.sent) == 1 and sleeps == [], (result, len(server.sent), sleeps))
+
+server, sleeps, result, logged = call([refusal(429, body=envelope("TOO_MANY_REQUESTS"), fields=headers(Retry_After="3")), Answer(status=201)], fraction=0.0)
+report("a 429 coded anything but LIMIT_REACHED is still repeated", isinstance(result, Answer) and sleeps == [3.0] and len(server.sent) == 2, (result, sleeps))
 
 server, sleeps, result, logged = call([refusal(409, body=envelope("IDEMPOTENCY_ANSWER_UNAVAILABLE"))])
 report("a 409 coded IDEMPOTENCY_ANSWER_UNAVAILABLE is logged as a write that was made", "the write was made" in logged and "Read the resource" in logged, logged)

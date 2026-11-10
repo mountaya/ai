@@ -1,18 +1,19 @@
-# Errors, 402s and rate limits
+# Errors, 402s, ceilings and rate limits
 
-Read this before telling a user why a request was refused, and before writing a retry policy. It is the single home of the 402, rate-limit and retry explanation for every Mountaya skill.
+Read this before telling a user why a request was refused, and before writing a retry policy. It is the single home of the 402, ceiling, rate-limit and retry explanation for every Mountaya skill.
 
 ## Contents
 
 1. [The error envelope](#the-error-envelope)
 2. [Which codes each surface sends](#which-codes-each-surface-sends)
 3. [What a 402 says](#what-a-402-says)
-4. [Which refusal you get first](#which-refusal-you-get-first)
-5. [Rate limits](#rate-limits)
-6. [Rate-limit headers](#rate-limit-headers)
-7. [What counts as Data API usage](#what-counts-as-data-api-usage)
-8. [Retry policy](#retry-policy)
-9. [Traps to avoid](#traps-to-avoid)
+4. [Ceilings](#ceilings)
+5. [Which refusal you get first](#which-refusal-you-get-first)
+6. [Rate limits](#rate-limits)
+7. [Rate-limit headers](#rate-limit-headers)
+8. [What counts as Data API usage](#what-counts-as-data-api-usage)
+9. [Retry policy](#retry-policy)
+10. [Traps to avoid](#traps-to-avoid)
 
 ## The error envelope
 
@@ -59,7 +60,7 @@ Every `401` carries the same message and a `WWW-Authenticate` header naming the 
 | `IDEMPOTENCY_KEY_IN_USE` | per entry of a 409 | yes | no | no |
 | `IDEMPOTENCY_ANSWER_UNAVAILABLE` | per entry of a 409 | yes | no | no |
 | `PRECONDITION_FAILED` | 412 | yes | no | no |
-| `LIMIT_REACHED` | per entry of a 402 or a 403 | yes | no | no |
+| `LIMIT_REACHED` | per entry of a 429 | yes | no | no |
 | `PAYLOAD_TOO_LARGE` | 413 | yes | yes | no |
 | `TOO_MANY_REQUESTS` | 429 | yes | yes | yes |
 | `INTERNAL_ERROR` | 500 | yes | yes | yes |
@@ -78,26 +79,13 @@ This table is a snapshot of contract `v0.7.0`, taken 2026-10. Each surface's own
 
 A 402 states a fact about the organization's agreement or its billing details. It is never fixed by retrying, never by switching to another key of the same organization, and never in code.
 
-A 402 is one kind of answer whatever its entries carry, and in `@mountaya/client` it is always a `MountayaBillingError`. Its entry carries `PAYMENT_REQUIRED`, except a call past a ceiling of the agreement, which carries `LIMIT_REACHED`. The message tells the other facts apart:
+A 402 is one kind of answer whatever its entries carry, and in `@mountaya/client` it is always a `MountayaBillingError`. Its entry carries `PAYMENT_REQUIRED`, and only the message tells the facts apart. A ceiling is never a 402: it is a `429` coded `LIMIT_REACHED` (see [Ceilings](#ceilings)).
 
 | Fact | Where | What fixes it |
 | --- | --- | --- |
 | The organization does not hold the product the call needs. A publish (`postItineraryPublication`, `postZonePublication`) and a draft's download need Map Publishing, and every Map Studio API write that creates or changes something needs Map Studio as well (taking something down does not). The Data API and the MCP Server are held while the metered subscription its first card opens is in force; every other product is granted by its agreement. | Every surface | For the Data API and the MCP Server, an owner or admin adds a card in the organization's billing settings. For any other product, changing the agreement: Talk to us (https://mountaya.com/en/contact/). |
-| The call is past what the agreement covers: its seats on an invitation (`postOrganizationInvitation`), its published itineraries on a first publish (`postItineraryPublication`), or its published zones on a first publish (`postZonePublication`). The entry carries `LIMIT_REACHED`, and `extensions.metadata` names the ceiling with both figures. | Map Studio API | Changing the agreement. On publishing, unpublishing another itinerary, or another zone, also clears it; on inviting, withdrawing an invitation still waiting. |
 | The organization is billed by card and holds the Data API, but has no payment method on file. | Data API and MCP Server only | An owner or admin of the organization adds a payment method in its billing settings. The same call then succeeds. |
 | The organization still owes invoices, open or uncollectible, those of an ended subscription included, and they could not be charged to the card being saved or to the default payment method; or the card being saved failed to pay an invoice another organization still owes. Nothing opens, and a card being saved is kept without becoming the default. | `postOrganizationBillingPaymentMethod` and `postOrganizationBillingSubscription`, which open the Data API | Paying what is owed: saving a card that can be charged for it, or running the subscription again once the default payment method can be; or saving another card, one that has not failed to pay another organization's invoice. |
-
-Two ceilings the agreement does not set are refused with a `403` rather than a `402`. Every refusal coded `LIMIT_REACHED` names its ceiling at `extensions.metadata` as `{limit, allowed, used}`:
-
-| `limit` | Status | Operation | What is full | What clears it |
-| --- | --- | --- | --- | --- |
-| `seats` | 402 | `postOrganizationInvitation` | The members the agreement allows, the invitations waiting for an answer counted | Withdrawing an invitation still waiting, removing a member, or changing the agreement |
-| `published-itineraries` | 402 | `postItineraryPublication`, on a first publish | The itineraries the agreement lets the organization have published at once | Unpublishing another itinerary, or changing the agreement |
-| `published-zones` | 402 | `postZonePublication`, on a first publish | The zones the agreement lets the organization have published at once, none until it names a number | Unpublishing another zone, or changing the agreement |
-| `pending-invitations` | 403 | `postOrganizationInvitation` | The 500 invitations an organization may have waiting at once | Withdrawing invitations, or waiting for them to be answered or to expire |
-| `personal-itineraries` | 403 | `postItinerary`, `postItineraryImport`, `postItineraryDuplicate` | The three itineraries a personal space keeps | Deleting one of them. An organization has no such ceiling |
-
-A ceiling counts something held, never a rate: a refusal coded `LIMIT_REACHED` carries no `Retry-After`, so there is no wait to schedule. Free a place, then send the request again.
 
 A self-serve subscription is metered from the first whole UTC day after it opens, so the day it opens is not billed, and is invoiced per billing period, which runs from the day of the month it opened to the same day of the next, not by calendar month: every day of a period, its last included, reaches that period's invoice, and a subscription that ends is invoiced at its period's end, its last day included. A failed renewal keeps the Data API for at most about seven days of retries, then the subscription ends; a subscription that has never paid an invoice loses the Data API on its first failed payment, and gets it back if a retry pays within those days. Once the subscription has ended, the Data API answers `402` until the organization opens it again, which first charges what it owes. `getOrganizationBillingInfo` answers `data: null` before the organization has a billing account, and `patchOrganizationBillingInfo` then answers `409`.
 
@@ -106,6 +94,18 @@ Only the Data API asks for a card. An organization whose products its agreement 
 A new organization holds no product until its first card switches on the Data API or its agreement grants its products, so a key carrying `publishing`, `tiles` or `data` answers 402 until then.
 
 Published content of an organization whose agreement no longer includes Map Publishing is withdrawn rather than refused: a share link answers `401`, a published read answers `404`, and published tiles come back empty, so a visitor never learns the owner's agreement.
+
+## Ceilings
+
+A ceiling counts something the organization or the person holds, never a rate. Only the Map Studio API has them. A write past one answers `429` with its entry coded `LIMIT_REACHED`, and `extensions.metadata` names the ceiling as `{limit, allowed, used}`. It carries no `Retry-After`, since no wait lifts it: never retry it and never wait on it. Free a place, or change the agreement, then send the request again. In `@mountaya/client` it is a `MountayaRateLimitError` whose `code` reads `LIMIT_REACHED`, never retried: tell it from a spent rate limit by that code, never by the missing wait.
+
+| `limit` | Operation | What is full | Default | What clears it |
+| --- | --- | --- | --- | --- |
+| `seats` | `postOrganizationInvitation` | The members the agreement allows, the invitations waiting for an answer counted | Unlimited unless the agreement names a number | Withdrawing an invitation still waiting, removing a member, or changing the agreement |
+| `published-itineraries` | `postItineraryPublication`, on a first publish | The itineraries the agreement lets the organization have published at once | None until the agreement names a number | Unpublishing another itinerary, or changing the agreement |
+| `published-zones` | `postZonePublication`, on a first publish | The zones the agreement lets the organization have published at once | None until the agreement names a number | Unpublishing another zone, or changing the agreement |
+| `pending-invitations` | `postOrganizationInvitation` | The invitations an organization may have waiting at once | 500, which no agreement changes | Withdrawing invitations, or waiting for them to be answered or to expire |
+| `personal-itineraries` | `postItinerary`, `postItineraryImport`, `postItineraryDuplicate` | The itineraries a personal space keeps | Three, which no agreement and no card changes | Deleting one of them. An organization has no such ceiling |
 
 ## Which refusal you get first
 
@@ -125,7 +125,7 @@ A request wrong in several ways is answered for the first check it fails, and fo
 | 10. The key lacks the scope | `403`. A key carrying `management` carries no other, so send the request under the key that carries the scope |
 | 11. The user the token names is not a member, or lacks the role the operation asks | `403` |
 | 12. The `Idempotency-Key`, then the limits | `400` for the same key with another request, checked first; a stored answer replayed; `409` coded `IDEMPOTENCY_KEY_IN_USE` or `IDEMPOTENCY_ANSWER_UNAVAILABLE`; then `429` |
-| 13. The operation's own checks | `404`, then `403`, then `400`, then `409`, then `402` or `403` coded `LIMIT_REACHED`, and last `412`: a stale `If-Match` is answered only for a write that would otherwise go through. The 200 invitations a day per organization are counted here, after the invitation's `400` and role `403`s and before its `409` and ceilings, so only an owner or admin spends them |
+| 13. The operation's own checks | `404`, then `403`, then `400`, then `409`, then `429` coded `LIMIT_REACHED`, and last `412`: a stale `If-Match` is answered only for a write that would otherwise go through. The 200 invitations a day per organization are counted here, after the invitation's `400` and role `403`s and before its `409` and ceilings, so only an owner or admin spends them |
 
 - **Data API.** The method (`405`), the key (the unknown-key `429`, then `401`), the organization, the page, the session token, the product (`402`), the scope (`403`), then a missing payment method (`402`), the limits (`429`), the body (`413`, then `400`), the GraphQL protocol, and the fields, whose errors arrive under `200`. A request still running at 30 seconds is a `504` with no data.
 - **Tile API.** The method (`405`) and a path not in its canonical form (`308`) come before the credential. Then the key (the unknown-key `429`, then `401`), the organization, the page, the session token, the product (`402`) and the scope (`403`), as above. Then the limits (`429`: for your own clients and the iframe, a spent monthly allowance first, then, for a key sent without a session token or with one naming nobody, the calling address's bound, then the per-minute limit; for a token minted for `studio-embedded`, its member's bound, or its calling address's for a token naming nobody, then its organization's), then the path, the parameters and the route's own checks: zoom bounds and boundaries (`400`), the overlay allowlist, the overlay time control and `organization_id` (`403`), and a resource the credential cannot view (`404`). Under a share token, the share-token probing `429` comes before the token's `401`, and the limits after it are the calling address's bound, then the bound every link of the link's organization shares.
@@ -166,13 +166,14 @@ Counted in fixed windows, a minute for every limit but the daily ones on invitat
 | Tile API, the base map, on every surface | 6,000 a minute per calling address, recorded under `terrain` and never counted toward the rows above or an allowance | No |
 | Map Studio API, reads | Under a key alone, or with a session token naming nobody, 600 a minute per calling address; with a session token naming a user, 1,200 a minute per user; under a share token, 600 a minute per calling address. Each before 6,000 a minute per organization (the one that owns the link, for a share token), the reads with a token naming a user counted apart. A read refused by the first ceiling spends nothing of the second | No |
 | Map Studio API, `postOrganization` | 10 a minute and 50 a day per user | No |
-| Map Studio API, the costliest operations | Import and preview 10 a minute per user and 60 per organization; routed segment writes 120 and 1,200; zone writes 30 and 300; agent run starts 10 and 100; agent run inputs (`postAgentRunInput`) 120 and 1,200; collaboration signals 1,200 per user; stream opens 60 and 1,200; open streams 20 at once per user, 50 per calling address and 1,000 per organization, a stream giving its place back when it ends; invitations 30 a minute per user and 200 a day per organization, those sent from the web application included, counted only once the caller is known to be an owner or admin of it | No |
+| Map Studio API, billing | The reads the payment provider answers as they are asked (`getOrganizationBillingInfo`, `getOrganizationBillingPaymentMethods`, `getOrganizationBillingInvoices`, `getOrganizationBillingPromotionCode` and `postOrganizationBillingProvision`) 60 a minute per user and 300 per organization; the billing writes it makes 30 a minute per user and 300 per organization, an allowance apart from the reads'. The reads count toward the read limits above as well | No |
+| Map Studio API, the costliest operations | Import and preview 10 a minute per user and 60 per organization; routed segment writes 120 and 1,200; zone writes 30 and 300; agent run starts 10 and 100; agent run inputs (`postAgentRunInput`) 120 and 1,200; agent run feedback (`postAgentRunFeedback`) 60 and 600; collaboration signals 1,200 per user; stream opens 60 and 1,200; open streams 20 at once per user, 50 per calling address and 1,000 per organization, a stream giving its place back when it ends; invitations 30 a minute per user and 200 a day per organization, those sent from the web application included, counted only once the caller is known to be an owner or admin of it | No |
 
-These ceilings are a snapshot of contract `v0.7.0` taken 2026-10. An agreement can raise, lower or remove the Data API's and the Tile API's, and no read made with a key returns the figures it sets: size concurrency from the standard ceilings and treat a `429` as the signal. Check https://docs.mountaya.com/en/errors/ before quoting a number.
+These figures are a snapshot of the contract taken 2026-11, after `v0.7.0`. An agreement can raise, lower or remove the Data API's and the Tile API's, and no read made with a key returns the figures it sets: size concurrency from the standard figures and treat a `429` as the signal. Check https://docs.mountaya.com/en/conventions/rate-limits/ before quoting a number.
 
-An agreement may also set a monthly allowance on the Data API, which the MCP Server's calls count toward, and on the Tile API, and none applies unless it names one. On the Data API it counts the root fields answered without an error over the current calendar month in UTC, so a query asking two root fields counts two once both are answered. On the Tile API it counts the tiles served to the organization's own clients and to the iframe, the base map excepted. Mountaya's other surfaces never count toward it and are never refused for it. Once it is spent, every request it counts answers `429` with `Retry-After`, the whole seconds until the next month begins in UTC. It is checked before the per-minute limit, so a request it refuses is not counted there.
+An agreement may also set a monthly allowance on the Data API, which the MCP Server's calls count toward, and on the Tile API, and none applies unless it names one. On the Data API it counts the root fields answered without an error over the agreement's billing period, a month from its anchor day (the 1st unless the agreement names another) in UTC, so a query asking two root fields counts two once both are answered. On the Tile API it counts the tiles served to the organization's own clients and to the iframe, the base map excepted. Mountaya's other surfaces never count toward it and are never refused for it. Once it is spent, every request it counts answers `429` with `Retry-After`, the whole seconds until the next period begins. It is checked before the per-minute limit, so a request it refuses is not counted there.
 
-Every `429` carries `Retry-After`, the whole seconds until the limit lifts, at least 1: at most 60 for a per-minute limit, and the seconds until the next month begins in UTC for a spent allowance. A limit counts a request when it arrives, so a refused request counts in its window too. Every limit is best effort: a request that cannot be counted is allowed.
+Every `429` but a ceiling's carries `Retry-After`, the whole seconds until the limit lifts, at least 1: at most 60 for a per-minute limit, the seconds until the next day begins in UTC for a daily one, and the seconds until the organization's next billing period begins for a spent allowance. A `429` coded `LIMIT_REACHED` is a ceiling, which no wait lifts, and carries none (see [Ceilings](#ceilings)). A limit counts a request when it arrives, so a refused request counts in its window too. Every limit is best effort: a request that cannot be counted is allowed.
 
 Some addresses are limited on their own, outside those quotas:
 
@@ -184,13 +185,15 @@ Some addresses are limited on their own, outside those quotas:
 | `POST /v1/sessions`, per secret key and `surface` | A `surface` refused ten times within a minute is refused with `429` for the rest of that minute: for `studio-embedded`, the `402` of an organization without Embedded Studio and the `403` of a publishable key without the `studio-embedded` scope, and for `mcp`, the `403` of anyone asking for it but Mountaya's MCP server. It never counts toward the secret key's own lockout, so pages still asking for a `studio-embedded` token after the agreement dropped Embedded Studio do not lock out the tokens asked for any other surface |
 | `POST /v1/sessions`, tokens minted | 6,000 a minute per secret key. A token returned again is not counted |
 | `POST /v1/organizations/lookup` | 60 a minute per calling address |
+| The MCP Server's OAuth exchange | 60 a minute per calling address or per token, 6,000 a minute per end-user address, and 10 a minute per verified identity |
+| The MCP Server's client registration (Dynamic Client Registration) | 600 a minute per calling address |
 | The signed download URL returned by `exportItinerary` | 60 downloads a minute from one address, then 6,000 a minute across the URLs one organization's keys minted, counted once a link is known to be genuine |
 
 Minting a session token spends neither the Data API nor the Tile API quota.
 
 On the Tile API a request the route itself refuses (a `400`, an overlay `403`, a `404`) still counts toward the limit, and so do a `HEAD`, a specification and the layer catalog, which are never counted as usage. A share link spends nothing of the organization's limit: it is held per calling address, then across every link of the organization that owns it, by bounds of its own.
 
-The Tile API also bounds share-token probing per calling address. A share token not resolved moments earlier, from an address that has presented too many unknown share tokens within the minute, answers `429` with `Retry-After`, the seconds left in that minute. A share token resolved moments earlier is never refused this way.
+Share-token probing is bounded per calling address too. A share token not resolved moments earlier, from an address that has had 60 unknown share tokens refused within the minute, answers `429` with `Retry-After`, the seconds left in that minute. A share token resolved moments earlier is never refused this way.
 
 Every surface bounds publishable-key probing the same way. An address that has had 60 unknown publishable keys refused within a minute, a key refused again within seconds counted once, has every key not resolved moments earlier answered `429` with `Retry-After`, the seconds left in that minute, before the key's `401` and with no rate-limit fields. A key resolved moments earlier keeps working.
 
@@ -233,7 +236,8 @@ Only what was answered without an error counts toward the allowance and the invo
 
 | Answer | What to do |
 | --- | --- |
-| `429` | Wait `Retry-After`, plus up to a second of jitter, then send it again, when the wait fits a minute's budget for the call. A longer wait is a spent monthly allowance or the daily ceiling on invitations or on creating organizations: do not wait, tell the user when it lifts. On the Tile API under a share token, a short one is the calling address's bound or the bound on an address presenting unknown share tokens. On any surface, a short one answered where the key's `401` would be is the bound on an address that has had too many unknown publishable keys refused: fix the key rather than retrying |
+| `429` coded `LIMIT_REACHED` | Never retry and never wait: it is a ceiling, a count of something held, and it carries no `Retry-After`. Tell the user which ceiling `extensions.metadata` names and what frees a place (see [Ceilings](#ceilings)) |
+| Any other `429` | Wait `Retry-After`, plus up to a second of jitter, then send it again, when the wait fits a minute's budget for the call. A longer wait is a spent monthly allowance, which lifts when the organization's next billing period begins, or the daily limit on invitations or on creating organizations, which lifts when the next day begins in UTC: do not wait, tell the user when it lifts. Under a share token, a short one is the calling address's bound or the bound on an address that has had 60 unknown share tokens refused within the minute. On any surface, a short one answered where the key's `401` would be is the bound on an address that has had too many unknown publishable keys refused: fix the key rather than retrying |
 | `409` coded `IDEMPOTENCY_KEY_IN_USE` | The first request with that key is still running. Wait its `Retry-After` (1 s) and send it again with the same key |
 | `409` coded `IDEMPOTENCY_ANSWER_UNAVAILABLE` | Never retry. The write was made, and its answer cannot be given again: it was too large to keep, or a `5xx` answered after the write. `extensions.metadata` gives its `status`, and its `location` and `etag` where it had them. Read the resource again; a new key would make the write twice |
 | `409` with any other code | Do not retry: it is a state that waiting does not clear. Read `extensions.metadata` |
@@ -250,13 +254,14 @@ Every wait of one call comes out of one budget of about a minute; a wait that do
 ## Traps to avoid
 
 - Reporting every 402 as "your agreement does not include this". On the Data API, a 402 whose message says no payment method is on file is fixed in minutes, by an owner or admin of the organization adding one.
-- Debugging an embed or a share link that shows the map unavailable as a payment problem. Only an agreement provides them, and an agreement never asks for a card: check for a `402`, a product the agreement does not include, or a `429` whose `Retry-After` runs to the next month, a spent monthly allowance. For the Map Publishing iframe, check that the site is listed in the organization's allowed domains too: the iframe is framed only by a listed site.
-- Treating a 402 coded `LIMIT_REACHED` as another kind of error. It is a 402 like the others, a ceiling of the agreement; every other 402 carries `PAYMENT_REQUIRED`, and only the message tells those apart.
+- Debugging an embed or a share link that shows the map unavailable as a payment problem. Only an agreement provides them, and an agreement never asks for a card: check for a `402`, a product the agreement does not include, or a `429` whose `Retry-After` runs to the organization's next billing period, a spent monthly allowance. For the Map Publishing iframe, check that the site is listed in the organization's allowed domains too: the iframe is framed only by a listed site.
+- Looking for `LIMIT_REACHED` on a 402 or a 403. A ceiling is a `429` coded `LIMIT_REACHED` with no `Retry-After`; every 402 carries `PAYMENT_REQUIRED`, and only the message tells those apart.
+- Retrying or waiting on a `429` coded `LIMIT_REACHED`, or reading its missing `Retry-After` as "retry now". No wait lifts a ceiling: free a place or change the agreement. Tell it from a spent rate limit by its code.
 - Reading the HTTP status alone on the Data API. Field validation arrives under `200 OK`.
 - Reading the input field path from `errors[].path` on the Data API. It is at `errors[].extensions.path`.
 - Debugging a 402 as a scope mistake, or a 403 as a billing one, without checking the ordering facts above.
 - Retrying a `429` from `POST /v1/sessions` in a tight loop. A wrong key pair keeps failing, and ten refusals in a minute lock the secret key out for the rest of it.
-- Retrying a `429` on your own schedule instead of its `Retry-After`, or waiting one that runs to the next month.
+- Retrying a `429` on your own schedule instead of its `Retry-After`, or waiting one that runs to the next day or the next billing period.
 - Sending a write again with a new `Idempotency-Key`, or with none. It runs a second time, and a create makes a second resource.
 - Retrying a `412` unchanged. The `ETag` it named is stale and stays stale.
 - Reading `RateLimit` as a quota to spend down. It reports; the `429` and its `Retry-After` decide.
