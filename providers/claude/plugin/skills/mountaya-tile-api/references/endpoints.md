@@ -1,6 +1,6 @@
 # Tile API routes, parameters and the overlay catalog
 
-Read this before writing a specification or tile URL. The route list, overlay slugs and zoom ranges are a snapshot of contract `v0.7.0` taken 2026-10. Verify them against https://docs.mountaya.com/en/api-reference/tiles/ before relying on a slug or a number.
+Read this before writing a specification or tile URL. The route list, overlay slugs and zoom ranges are a snapshot of contract `v0.8.0` taken 2026-11. Verify them against https://docs.mountaya.com/en/api-reference/tiles/ before relying on a slug or a number.
 
 ## Contents
 
