@@ -256,6 +256,9 @@ printf 'min_version = "2026.9.15"\n\n[tools]\noras = "%s"\n\n[tasks.ci]\nrun = "
 printf '# sibling\n' >"$SIBLING/AGENTS.md"
 node "$ROOT/scripts/apply.mjs" "$SIBLING" >/dev/null 2>&1
 S add -A && S commit -q -m sibling
+# Pre-commit stops while a sibling is uncommitted or unpushed, so the sibling starts pushed.
+S remote add origin "$REMOTES/schemas"
+S push -q origin main
 
 # What an earlier version installed, as a clone that had it still holds it.
 mkdir -p "$REPO/.git/hooks" "$REPO/.git/mountaya/ci" "$REPO/.git/mountaya/setup"
@@ -499,9 +502,9 @@ report 'a warning without paths is refused' "$(printf '%s' "$out" | grep -q 'man
 manifest 'del(.pushWarnings)'
 
 # Siblings: pinned by a person, published as git bundles by their own CI, fetched at their pins in CI.
+S commit -q --allow-empty -m 'sibling: not pushed'
 out=$(cd "$REPO" && sh .agents/siblings pin 2>&1)
 report 'pin refuses a commit no remote branch holds' "$(printf '%s' "$out" | grep -q 'which no remote branch holds' && [ ! -e "$REPO/siblings.lock" ] && echo yes || echo no)" "$out"
-S remote add origin "$REMOTES/schemas"
 S push -q origin main
 A=$(S rev-parse HEAD)
 printf 'wip\n' >>"$SIBLING/file"
@@ -653,8 +656,8 @@ out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
 report 'a manifest that still declares ci is refused' "$(printf '%s' "$out" | grep -q 'manifest ci is gone' && echo yes || echo no)" "$out"
 rm -rf "$SCRATCH"
 
-# siblings.lock is what was tested: pre-commit pins each sibling whose HEAD moved and stages the
-# lock, pre-push stops a push carrying a pin CI could never fetch, status says where each pin
+# siblings.lock is what was tested: pre-commit stops while any sibling is uncommitted or unpushed,
+# pins each sibling whose HEAD moved and stages the lock, pre-push stops a push carrying a pin CI could never fetch, status says where each pin
 # stands, and CI's checkout waits for a bundle not published yet. A consumer reads two siblings,
 # each with a bare remote. A sibling's origin names it on Entire, as a clone's does, and pushes to
 # its bare remote. A fake depot answers from $FAKES/runs, one "<commit> <status>" line per run, and
@@ -757,25 +760,36 @@ printf 'wip\n' >"$FAKES/ai/wip"
 printf 'three\n' >>"$CONS/file"
 C add file
 out=$(C commit -q -m unmoved 2>&1)
-report 'a sibling with uncommitted work whose HEAD has not moved stops nothing' "$([ "$(C log -1 --format=%s)" = unmoved ] && echo yes || echo no)" "$out"
-rm -f "$FAKES/ai/wip"
+report 'a sibling with uncommitted work whose HEAD has not moved stops the commit, listing that work' "$([ "$(C log -1 --format=%s)" = second ] && printf '%s' "$out" | grep -qF '../ai has uncommitted or untracked files, which CI could never fetch:' && printf '%s' "$out" | grep -qxF '    ?? wip' && printf '%s' "$out" | grep -qF 'Commit them on a branch and push it, then commit again.' && printf '%s' "$out" | grep -q 'so nothing was committed' && echo yes || echo no)" "$out"
+for n in 01 02 03 04 05 06 07 08 09 10 11 12; do printf 'wip\n' >"$FAKES/ai/wip$n"; done
+out=$(C commit -q -m unmoved 2>&1)
+report 'and past ten paths, says how many more there are' "$([ "$(C log -1 --format=%s)" = second ] && [ "$(printf '%s\n' "$out" | grep -c '^    ?? wip')" = 10 ] && printf '%s' "$out" | grep -qxF '    ... and 3 more' && echo yes || echo no)" "$out"
+rm -f "$FAKES/ai"/wip*
+out=$(C commit -q -m unmoved 2>&1)
+report 'once that work is gone, the commit goes through' "$([ "$(C log -1 --format=%s)" = unmoved ] && echo yes || echo no)" "$out"
 
 advance schemas 'schemas: third' push
 printf 'wip\n' >"$FAKES/schemas/wip"
 printf 'four\n' >>"$CONS/file"
 C add file
 out=$(C commit -q -m blocked 2>&1)
-report 'a moved sibling with uncommitted work stops the commit, saying what to do' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q '../schemas has uncommitted or untracked files' && printf '%s' "$out" | grep -qF 'SIBLINGS_ALLOW_DRIFT=schemas git commit' && printf '%s' "$out" | grep -q 'so nothing was committed' && echo yes || echo no)" "$out"
+report 'a moved sibling with uncommitted work stops the commit, saying what to do and never to drift past it' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q '../schemas has uncommitted or untracked files' && ! printf '%s' "$out" | grep -q 'SIBLINGS_ALLOW_DRIFT' && printf '%s' "$out" | grep -q 'so nothing was committed' && echo yes || echo no)" "$out"
 rm -f "$FAKES/schemas/wip"
 advance schemas 'schemas: not pushed'
 out=$(C commit -q -m blocked 2>&1)
 report 'a moved sibling whose HEAD no remote branch holds stops the commit, naming the push' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q 'which no remote branch holds, so CI could never fetch it' && printf '%s' "$out" | grep -qF 'git -C ../schemas push origin main' && echo yes || echo no)" "$out"
-out=$(SIBLINGS_ALLOW_DRIFT='ai, schemas' C commit -q -m drifted 2>&1)
-report 'SIBLINGS_ALLOW_DRIFT, comma or space separated, leaves the pin where it is and says so' "$([ "$(C log -1 --format=%s)" = drifted ] && pins HEAD | grep -qx "schemas $S2" && printf '%s' "$out" | grep -q '^SIBLINGS_ALLOW_DRIFT: ../schemas is at' && echo yes || echo no)" "$out"
+printf 'wip\n' >"$FAKES/ai/wip"
+out=$(C commit -q -m blocked 2>&1)
+report 'one refusal names every sibling in the way' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q '../ai has uncommitted or untracked files' && printf '%s' "$out" | grep -q '../schemas is at [0-9a-f]*, which no remote branch holds' && echo yes || echo no)" "$out"
+out=$(SIBLINGS_ALLOW_DRIFT='ai, schemas' C commit -q -m blocked 2>&1)
+report 'SIBLINGS_ALLOW_DRIFT never lets a commit past uncommitted work or a HEAD no remote branch holds' "$([ "$(C log -1 --format=%s)" = unmoved ] && printf '%s' "$out" | grep -q '../ai has uncommitted or untracked files' && printf '%s' "$out" | grep -q '../schemas is at [0-9a-f]*, which no remote branch holds' && ! printf '%s' "$out" | grep -q '^SIBLINGS_ALLOW_DRIFT:' && echo yes || echo no)" "$out"
+rm -f "$FAKES/ai/wip"
 out=$(SIBLINGS_ALLOW_DRIFT=schemaz C commit -q --allow-empty -m typo 2>&1)
-report 'a name SIBLINGS_ALLOW_DRIFT gives that is no sibling is reported' "$(printf '%s' "$out" | grep -q 'SIBLINGS_ALLOW_DRIFT names schemaz, which is not a sibling' && [ "$(C log -1 --format=%s)" = drifted ] && echo yes || echo no)" "$out"
+report 'a name SIBLINGS_ALLOW_DRIFT gives that is no sibling is reported' "$(printf '%s' "$out" | grep -q 'SIBLINGS_ALLOW_DRIFT names schemaz, which is not a sibling' && [ "$(C log -1 --format=%s)" = unmoved ] && echo yes || echo no)" "$out"
 X schemas push -q origin HEAD
 S3=$(X schemas rev-parse HEAD)
+out=$(SIBLINGS_ALLOW_DRIFT='ai, schemas' C commit -q -m drifted 2>&1)
+report 'SIBLINGS_ALLOW_DRIFT, comma or space separated, leaves the pin of a clean, pushed sibling where it is and says so' "$([ "$(C log -1 --format=%s)" = drifted ] && pins HEAD | grep -qx "schemas $S2" && printf '%s' "$out" | grep -q '^SIBLINGS_ALLOW_DRIFT: ../schemas is at' && echo yes || echo no)" "$out"
 
 # `git commit <paths>` commits from next-index-<pid>.lock: staging there would commit the lock
 # and leave the index git keeps afterwards behind it.
@@ -824,6 +838,10 @@ out=$(C commit -q -m diverged 2>&1)
 report 'and so does a sibling diverged from it' "$([ "$(C log -1 --format=%s)" = away ] && printf '%s' "$out" | grep -qF "which diverged from its pin $(short7 "$S5") (1 commit only here, 1 commit only at the pin), and a commit only moves a pin forward." && echo yes || echo no)" "$out"
 X schemas checkout -q main
 C checkout -q "$(C log --format=%H -1 --grep='^partial$')" -- siblings.lock
+printf 'wip\n' >"$FAKES/schemas/wip"
+out=$(C commit -q -m rollback 2>&1)
+report 'a sibling with uncommitted work stops even a commit that sets siblings.lock itself' "$([ "$(C log -1 --format=%s)" = away ] && printf '%s' "$out" | grep -q '../schemas has uncommitted or untracked files' && ! printf '%s' "$out" | grep -q 'siblings.lock changes in this commit' && echo yes || echo no)" "$out"
+rm -f "$FAKES/schemas/wip"
 out=$(C commit -q -m rollback 2>&1)
 report 'a commit that sets siblings.lock itself, as a rollback does, keeps its pins' "$([ "$(C log -1 --format=%s)" = rollback ] && pins HEAD | grep -qx "schemas $S3" && printf '%s' "$out" | grep -qx 'siblings.lock changes in this commit, which keeps the pins it sets.' && echo yes || echo no)" "$out"
 printf 'after\n' >>"$CONS/file"
@@ -869,6 +887,10 @@ SIBLINGS_ALLOW_DRIFT=schemas C commit -q -m m2 >/dev/null 2>&1
 C merge -q m1 >/dev/null 2>&1
 printf 'both\n' >"$CONS/merge.txt"
 C add merge.txt
+printf 'wip\n' >"$FAKES/ai/wip"
+out=$(C commit -q --no-edit 2>&1)
+report 'and a sibling with uncommitted work stops the commit that concludes a merge' "$(C rev-parse -q --verify MERGE_HEAD >/dev/null && printf '%s' "$out" | grep -q '../ai has uncommitted or untracked files' && ! printf '%s' "$out" | grep -q 'concludes a merge' && echo yes || echo no)" "$out"
+rm -f "$FAKES/ai/wip"
 out=$(C commit -q --no-edit 2>&1)
 report 'a merge keeps the pins of the commits it joins, where the sibling moved forward since' "$(C rev-parse -q --verify HEAD^2 >/dev/null && pins HEAD | grep -qx "schemas $SN" && printf '%s' "$out" | grep -qx 'This commit concludes a merge, which keeps the pins of siblings.lock as the merge sets them.' && echo yes || echo no)" "$out"
 X schemas checkout -q main
@@ -1080,6 +1102,10 @@ jq '. + {runner: "none"}' "$CONS/.agents/manifest.json" >"$FAKES/manifest.json" 
 node "$ROOT/scripts/apply.mjs" "$CONS" >/dev/null 2>&1
 C add -A >/dev/null 2>&1
 C commit -q -m 'no runner' >/dev/null 2>&1
+printf 'wip\n' >"$FAKES/schemas/wip"
+out=$(C commit -q --allow-empty -m blocked 2>&1)
+report 'runner "none": a sibling with uncommitted work at its pin stops the commit too' "$([ "$(C log -1 --format=%s)" = 'no runner' ] && printf '%s' "$out" | grep -qF '../schemas has uncommitted or untracked files, which no other clone could fetch:' && echo yes || echo no)" "$out"
+rm -f "$FAKES/schemas/wip"
 advance ai 'ai: unpushed'
 out=$(C commit -q --allow-empty -m blocked 2>&1)
 report 'runner "none": pre-commit still stops on a moved sibling no remote branch holds' "$([ "$(C log -1 --format=%s)" = 'no runner' ] && printf '%s' "$out" | grep -q 'which no remote branch holds, so no other clone could fetch it' && echo yes || echo no)" "$out"

@@ -529,8 +529,8 @@ function toolingBlock(repo, manifest, list) {
     ...((manifest.siblings ?? []).length > 0
       ? [
           manifest.runner === "none"
-            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit records in `siblings.lock` the commit of each sibling whose HEAD moved forward, once that commit is pushed, and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
-            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit pins each sibling checked out beside this one whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a sibling with uncommitted work, a commit no remote branch holds, or a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is. Pre-push stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, and `sh .agents/siblings pin` moves pins by hand.",
+            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
+            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, and `sh .agents/siblings pin` moves pins by hand.",
         ]
       : []),
     ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
@@ -684,8 +684,8 @@ function contributingBlock(repo, manifest, list) {
       ...((manifest.siblings ?? []).length > 0
         ? [
             manifest.runner === "none"
-              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` records in `siblings.lock` the commit of each sibling whose HEAD moved forward, once that commit is pushed, and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is); `pre-push` stops a push whose pin no remote branch holds, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
-              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a sibling with uncommitted work, a commit not yet pushed (any branch will do), or a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is. `pre-push` stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, and `sh .agents/siblings status` shows where each pin stands. A pin may name an unreleased commit on any branch.",
+              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` stops while any of them has uncommitted or untracked files or a HEAD no remote branch holds, naming each one, then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work); `pre-push` stops a push whose pin no remote branch holds, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
+              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, and `sh .agents/siblings status` shows where each pin stands. A pin may name an unreleased commit on any branch.",
           ]
         : []),
       ...(publishesBundles(repo) ? ["Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step."] : []),
@@ -783,8 +783,8 @@ function agentsDirBlock(repo, manifest) {
           ...((manifest.siblings ?? []).length > 0
             ? [
                 manifest.runner === "none"
-                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), and `status`, `pin` and `check` show, move and check the pins by hand. Rendered. |"
-                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying a pin CI could never fetch (`verify`), and `status` and `pin` show and move the pins by hand. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
+                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit stops while any of them has uncommitted work or an unpushed HEAD, then records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), and `status`, `pin` and `check` show, move and check the pins by hand. Rendered. |"
+                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying a pin CI could never fetch (`verify`), and `status` and `pin` show and move the pins by hand. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
               ]
             : publishesBundles(repo)
               ? ["| `siblings` | Publishes each pushed commit, in CI, as the bundle the repositories that read this one fetch. Rendered. |"]
@@ -985,11 +985,12 @@ function preCommitHook(manifest) {
       : ["# run in CI on every push (.depot/workflows/ci.yml)."]),
     ...(siblings
       ? [
-          "# Before that check, `sh .agents/siblings sync` pins in siblings.lock each sibling checked out",
-          "# beside this one whose HEAD moved forward, and stages the lock, so a commit pins the sibling",
-          "# commits it was tested against. It stops on a sibling with uncommitted work, a commit no",
-          "# remote branch holds, or a HEAD behind or diverged from its pin; it keeps every pin of a",
-          "# commit that changes siblings.lock itself or concludes a merge; and",
+          "# Before that check, `sh .agents/siblings sync` stops the commit while any sibling checked out",
+          "# beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming",
+          "# each one and what to do; SIBLINGS_ALLOW_DRIFT never lifts that. It then pins in siblings.lock",
+          "# each sibling whose HEAD moved forward, and stages the lock, so a commit pins the sibling",
+          "# commits it was tested against. It stops on a HEAD behind or diverged from its pin; it keeps",
+          "# every pin of a commit that changes siblings.lock itself or concludes a merge; and",
           "# SIBLINGS_ALLOW_DRIFT=<name>[,<name>] leaves a pin where it is.",
         ]
       : []),
@@ -1002,7 +1003,7 @@ function preCommitHook(manifest) {
     ...(siblings
       ? [
           "sh .agents/siblings sync </dev/null || {",
-          "  printf '[pre-commit] siblings.lock would not pin the sibling commits this commit was tested against, so nothing was committed.\\n' >&2",
+          "  printf '[pre-commit] the sibling check above stopped this commit, so nothing was committed.\\n' >&2",
           "  exit 1",
           "}",
           "",
@@ -1342,10 +1343,14 @@ function siblingsScript(repo, manifest) {
                 "# unreleased commit on any branch.",
               ]),
           "#",
-          "# sync runs before every commit, so a commit pins the sibling commits it was tested against. It",
-          "# only moves a pin forward: a sibling behind or diverged from its pin stops the commit. It leaves",
-          "# alone a sibling that is not checked out, each one SIBLINGS_ALLOW_DRIFT names (space or comma",
-          "# separated), and every pin of a commit that changes siblings.lock itself or concludes a merge.",
+          "# sync runs before every commit. It first stops the commit while any sibling checked out beside",
+          "# this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one,",
+          "# its first uncommitted paths and what to do, whatever the commit does to siblings.lock and",
+          "# whatever SIBLINGS_ALLOW_DRIFT names. It then pins the sibling commits the commit was tested",
+          "# against. It only moves a pin forward: a sibling behind or diverged from its pin stops the",
+          "# commit. It leaves alone a sibling that is not checked out, the pin of each one",
+          "# SIBLINGS_ALLOW_DRIFT names (space or comma separated), and every pin of a commit that changes",
+          "# siblings.lock itself or concludes a merge.",
           "# Under `git commit <paths>` git commits from an index of its own, which sync cannot stage into:",
           "# it stops there and says what to run instead.",
           "#",
@@ -1546,14 +1551,27 @@ function siblingsScript(repo, manifest) {
           "  fi",
           "}",
           "",
-          "# pinnable <name> <commit> <then> [<or>]: dies unless ../<name> is clean and a remote branch holds",
-          "# <commit>, saying what to do and then what.",
-          "pinnable() {",
-          '  if dirty "$1"; then',
-          `    die "../$1 has uncommitted or untracked files, which ${unreachable}." "Commit them on a branch and push it, then $3." \${4:+"$4"}`,
+          "# settled <name> <commit> <then>: whether ../<name> is clean and a remote branch holds <commit>.",
+          "# Says what stands in the way, the first uncommitted paths and what to do, then what; exits nothing.",
+          "settled() {",
+          "  settled_ok=yes",
+          '  if settled_paths=$(sib "$1" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null) && [ -n "$settled_paths" ]; then',
+          `    problem "../$1 has uncommitted or untracked files, which ${unreachable}:"`,
+          "    settled_n=$(printf '%s\\n' \"$settled_paths\" | wc -l | tr -d ' ')",
+          "    printf '%s\\n' \"$settled_paths\" | sed -n '1,10s/^/    /p' >&2",
+          '    [ "$settled_n" -le 10 ] || echo "    ... and $((settled_n - 10)) more" >&2',
+          '    echo "  Commit them on a branch and push it, then $3." >&2',
+          "    settled_ok=no",
           "  fi",
-          `  pushed "$1" "$2" || die "../$1 is at $(short "$2"), which no remote branch holds, so ${unreachable} it." "$(push_hint "$1")   (any branch will do), then $3." \${4:+"$4"}`,
+          '  if ! pushed "$1" "$2"; then',
+          `    problem "../$1 is at $(short "$2"), which no remote branch holds, so ${unreachable} it." "$(push_hint "$1")   (any branch will do), then $3."`,
+          "    settled_ok=no",
+          "  fi",
+          '  [ "$settled_ok" = yes ]',
           "}",
+          "",
+          "# pinnable <name> <commit> <then>: exits unless ../<name> is clean and a remote branch holds <commit>.",
+          'pinnable() { settled "$@" || exit 1; }',
           "",
           "# pin [<name>...]: each sibling whose HEAD moved from its pin, or each one named, pinned at its HEAD.",
           "pin() {",
@@ -1587,15 +1605,31 @@ function siblingsScript(repo, manifest) {
           '  for pin_name in $moving; do move "$pin_name" "$(pin_of "$pin_was" "$pin_name")" "$(pin_of "$pin_now" "$pin_name")"; done',
           "}",
           "",
-          "# sync: before a commit, each sibling whose HEAD moved forward from the pin that commit carries",
-          "# is pinned at its HEAD, and siblings.lock staged, so the commit pins what it was tested against.",
-          "# A commit that changes siblings.lock itself, or concludes a merge, keeps the pins it sets; a",
-          "# sibling behind or diverged from its pin stops the commit, as pinning it would move the pin back.",
+          "# sync: before a commit, every sibling checked out beside this one is committed and pushed, or",
+          "# the commit stops, naming each one that is not and what to do. Then each sibling whose HEAD moved",
+          "# forward from the pin that commit carries is pinned at its HEAD, and siblings.lock staged, so the",
+          "# commit pins what it was tested against. A commit that changes siblings.lock itself, or concludes",
+          "# a merge, keeps the pins it sets; a sibling behind or diverged from its pin stops the commit, as",
+          "# pinning it would move the pin back.",
           "sync_lock() {",
           "  allow=$(printf '%s\\n' \"${SIBLINGS_ALLOW_DRIFT:-}\" | tr ',' ' ')",
           "  for sync_name in $allow; do",
           '    case " $siblings " in *" $sync_name "*) ;; *) warn "SIBLINGS_ALLOW_DRIFT names $sync_name, which is not a sibling of this repository: $siblings" ;; esac',
           "  done",
+          "  # The checks ran on each sibling as it stands, so each one is committed and pushed, whatever this",
+          "  # commit does to siblings.lock and whatever SIBLINGS_ALLOW_DRIFT names. Every one that is not is",
+          "  # named before the commit stops.",
+          '  sync_unsettled=""',
+          "  for sync_name in $siblings; do",
+          '    there "$sync_name" || continue',
+          '    if ! sync_at=$(head_of "$sync_name"); then',
+          `      problem "../$sync_name has no commit yet, so ${unreachable} it." "Commit its work on a branch and push it, then commit again."`,
+          '      sync_unsettled="$sync_unsettled $sync_name"',
+          "      continue",
+          "    fi",
+          '    settled "$sync_name" "$sync_at" "commit again" || sync_unsettled="$sync_unsettled $sync_name"',
+          "  done",
+          '  [ -z "$sync_unsettled" ] || exit 1',
           "  # The lock this commit carries: the one in the index git commits from, else the working tree's.",
           '  if sync_staged=$(git show ":$lock" 2>/dev/null); then',
           "    sync_index=$sync_staged",
@@ -1632,7 +1666,6 @@ function siblingsScript(repo, manifest) {
           '      echo "SIBLINGS_ALLOW_DRIFT: ../$sync_name is at $(short "$sync_at"), and its pin stays at $(short "$sync_was")."',
           "      continue",
           "    fi",
-          '    [ -n "$sync_at" ] || die "../$sync_name has no commit to pin yet."',
           '    if [ -n "$sync_was" ]; then',
           '      compare "$sync_name" "$sync_was" "$sync_at"',
           '      sync_leave="Or leave its pin where it is: SIBLINGS_ALLOW_DRIFT=$sync_name git commit ..."',
@@ -1645,7 +1678,6 @@ function siblingsScript(repo, manifest) {
           '        *) die "../$sync_name does not have its pin $(short "$sync_was"), so whether its HEAD moves the pin forward is not known." "git -C ../$sync_name fetch, then commit again." "$sync_leave" ;;',
           "      esac",
           "    fi",
-          '    pinnable "$sync_name" "$sync_at" "commit again" "Or leave its pin where it is: SIBLINGS_ALLOW_DRIFT=$sync_name git commit ..."',
           '    moving="$moving $sync_name"',
           "  done",
           '  [ -n "$moving" ] || return 0',
