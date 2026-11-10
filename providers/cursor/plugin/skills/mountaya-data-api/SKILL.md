@@ -61,7 +61,7 @@ Both scripts need `MOUNTAYA_PUBLISHABLE_KEY` and `MOUNTAYA_SECRET_KEY`, Python 3
 
 ```bash
 # Run a query. Prints the raw JSON response.
-python3 scripts/query.py '{ directions(input: { activity: HIKING_AND_TRAIL, waypoints: [[6.8712, 45.9231], [6.9271, 45.9682]] }) { routes { distance duration summary } } }'
+python3 scripts/query.py '{ directions(input: { activity: HIKING_AND_TRAIL, waypoints: [[6.8712, 45.9231], [6.9271, 45.9822]] }) { routes { distance duration summary } } }'
 python3 scripts/query.py --file queries/hike.graphql
 cat queries/hike.graphql | python3 scripts/query.py -
 

@@ -58,7 +58,7 @@ Each tool takes the arguments of the Data API query it proxies and returns what 
 | Saved itineraries | `itinerary`, `exportItinerary` |
 | Analysis and terrain | `analyzeGeometry`, `terrainSamples`, `terrainProfile`, `terrainGrid` |
 
-A failed call comes back as a tool error carrying the Data API's `{message, path, extensions}` envelope, so `extensions.code` and the offending input path are readable and the agent can correct itself. The envelope is the tool error's second text content, as JSON after a one-line summary, and is also under `_meta["mountaya.com/error"]` for the client application; it is never `structuredContent`, so a client validating results against a tool's output schema accepts it. A call refused by a rate limit carries `extensions.retry_after_seconds` at the top level of the envelope: the seconds left in the minute, or the seconds until next month begins in UTC for a spent monthly allowance. How to read it is in the `mountaya-data-api` skill, `references/responses-and-errors.md`.
+A failed call comes back as a tool error carrying the Data API's `{message, path, extensions}` envelope, so `extensions.code` and the offending input path are readable and the agent can correct itself. The envelope is the tool error's second text content, as JSON after a one-line summary, and is also under `_meta["mountaya.com/error"]` for the client application; it is never `structuredContent`, so a client validating results against a tool's output schema accepts it. A call refused by a rate limit carries `extensions.retry_after_seconds` at the top level of the envelope: the seconds left in the minute, or the seconds until the organization's next billing period begins for a spent monthly allowance. How to read it is in the `mountaya-data-api` skill, `references/responses-and-errors.md`.
 
 ## Prompts
 
@@ -77,7 +77,7 @@ Prefer a prompt over working out a tool sequence from the tool descriptions.
 
 ## Schema resource
 
-`mountaya://data/schema`, typed `application/graphql`, is the full Data API schema the tools are generated from. Read it once when an argument is in doubt: it states every bound and default in its field descriptions. An enum's members are in each tool's own input schema, and a value outside them is refused `GRAPHQL_VALIDATION_FAILED` before any session token is minted.
+`mountaya://data/schema`, typed `application/graphql`, is the full Data API schema the tools are generated from. Read it once when an argument is in doubt: it states every bound and default in its field descriptions. An enum's members are in each tool's own input schema. A value outside them still goes to the Data API, which refuses it with `GRAPHQL_VALIDATION_FAILED` at `["variable", "input", …]` and counts the call against the per-minute limit, so send only listed members.
 
 <!-- shared:agent-usage-policy:begin -->
 ## Agent usage policy
@@ -108,6 +108,6 @@ These rules protect the user's organization: its quota, its bill and its data. T
 
 - The Data API the tools proxy: https://docs.mountaya.com/en/data-api/
 - MCP Server: https://docs.mountaya.com/en/tools/mcp/
-- OAuth for connectors: https://docs.mountaya.com/en/authentication/#oauth-for-mcp-connectors
-- Agent Skills: https://docs.mountaya.com/en/tools/ai-agents/
+- OAuth for connectors: https://docs.mountaya.com/en/tools/mcp/#oauth
+- Agent Skills: https://docs.mountaya.com/en/tools/skills/
 - Product page: https://www.mountaya.com/en/platform/mcp/

@@ -38,7 +38,7 @@ A route through an ordered list of waypoints.
 
 ```graphql
 {
-  directions(input: { activity: HIKING_AND_TRAIL, waypoints: [[6.8712, 45.9231], [6.9271, 45.9682]] }) {
+  directions(input: { activity: HIKING_AND_TRAIL, waypoints: [[6.8712, 45.9231], [6.9271, 45.9822]] }) {
     routes {
       distance duration summary avoidance geometry
       elevation { ascent descent altitude { min max } }
@@ -55,7 +55,7 @@ A route through an ordered list of waypoints.
 | `speed` | Optional, greater than 0 |
 | `avoid` | Optional list of `TOLLWAY`, `RESTRICTED_ACCESS` |
 
-- `summary` is a one-line string such as `10.8 km, ~3h10m, +1138m / -579m elevation, 49% path, 30% road, 9% street.`
+- `summary` is a one-line string such as `9.0 km, ~2h40m, +277m / -56m elevation, 67% path, 12% track, 8% road.`
 - `analysis.advisories` reports `tollway` and `restrictedAccess` as booleans, with `tollwayInfo` and `roadAccessInfo` giving the coordinate index ranges. Restricted means private, destination-only, customers, delivery, permit or forbidden. Permissive ways do not count.
 - `avoid` costs a second routing pass only when the first route crosses a named hazard. Read `avoidance` on each route:
 
@@ -126,7 +126,7 @@ Travel time and distance between locations.
 
 ```graphql
 {
-  matrix(input: { activity: RUNNING, locations: [[6.8712, 45.9231], [6.9271, 45.9682], [6.1946, 45.8683]], metrics: [DURATION, DISTANCE], sources: [0] }) {
+  matrix(input: { activity: RUNNING, locations: [[6.8712, 45.9231], [6.9271, 45.9822], [6.1946, 45.8683]], metrics: [DURATION, DISTANCE], sources: [0] }) {
     durations distances
   }
 }
@@ -277,7 +277,7 @@ Surface, way type, slope and duration of a line you already hold, such as a GPX 
 | `speed` | Optional, a finite number greater than 0 |
 
 - `elevations` holds one value per input coordinate, in order. `fromIndex` and `toIndex` are inclusive.
-- Surface, way-type and trail-difficulty classification covers `HIKING_AND_TRAIL`, `PROFESSIONAL_TRAIL`, `RUNNING` and `ROAD_CYCLING`. The four winter activities, `GRAVEL_BIKE` and `MOUNTAIN_BIKE` return those three lists empty, with elevation, slope and speed still filled in. See `references/activities-and-enums.md`.
+- Surface, way-type and trail-difficulty classification covers `HIKING_AND_TRAIL`, `PROFESSIONAL_TRAIL`, `RUNNING` and `ROAD_CYCLING`. The four winter activities return those three lists empty, with elevation, slope and speed still filled in. `GRAVEL_BIKE` and `MOUNTAIN_BIKE` are unavailable, so `analyzeGeometry` refuses them with `VALIDATION_FAILED` at `["input", "activity"]`. See `references/activities-and-enums.md`.
 - `UNKNOWN` in a surface, way-type or difficulty range means "not classified". It is not a finding about the ground.
 
 ## terrainSamples, terrainProfile, terrainGrid

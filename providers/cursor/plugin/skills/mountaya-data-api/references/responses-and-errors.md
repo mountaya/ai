@@ -25,7 +25,7 @@ When a query returns a geometry, offer the user a file. Building one costs no fu
   <trk>
     <trkseg>
       <trkpt lat="45.9231" lon="6.8712"><ele>1035</ele></trkpt>
-      <trkpt lat="45.9682" lon="6.9271"><ele>1252</ele></trkpt>
+      <trkpt lat="45.9822" lon="6.9271"><ele>1252</ele></trkpt>
     </trkseg>
   </trk>
 </gpx>
@@ -74,7 +74,7 @@ These carry the HTTP status their code names.
 | 403 | `FORBIDDEN` | The key lacks the `data` scope, or the calling page is not among the organization's allowed domains |
 | 405 | `METHOD_NOT_ALLOWED` | Any method but POST. Answered before the credential is read |
 | 413 | `PAYLOAD_TOO_LARGE` | A body over 32 MiB. The same code as a field entry in a `200` is an itinerary over 500,000 positions, above |
-| 429 | `TOO_MANY_REQUESTS` | The organization's per-minute limit is spent, or its monthly allowance is. Either way the answer carries `Retry-After`: at most 60 seconds for the minute, the seconds until the next month begins in UTC for the allowance |
+| 429 | `TOO_MANY_REQUESTS` | The organization's per-minute limit is spent, or its monthly allowance is. Either way the answer carries `Retry-After`: at most 60 seconds for the minute, the seconds until the organization's next billing period begins for the allowance |
 | 504 | `GATEWAY_TIMEOUT` | The request was still running when its 30-second budget ran out. No data comes back. `@mountaya/client` waits 35 seconds before it gives up on an attempt |
 
 Several of these at once are answered in a fixed order, the first check failed alone: `405`, the key's `401`, the calling page's `403`, the session token's `401`, the product's `402`, the scope's `403`, the payment method's `402`, `429`, `413`, `400`. Every `401` carries the same message and a `WWW-Authenticate` header, so the order, not the text, tells the causes apart. The `mountaya-auth` skill, `references/errors-and-limits.md`, explains it.
@@ -91,7 +91,8 @@ A few codes sit outside `ErrorCode`, because the protocol answers before the API
 | --- | --- | --- |
 | `GRAPHQL_PARSE_FAILED` | 422 | The document does not parse |
 | `GRAPHQL_VALIDATION_FAILED` | 422 | The document does not validate against the schema: an unknown field, a wrong enum value, a missing required argument |
-| `COMPLEXITY_LIMIT_EXCEEDED` | 200, with `data: null` | The operation is over the complexity ceiling. In practice, more than four root fields. Split the batch |
+| `DEPTH_LIMIT_EXCEEDED` | 200, with `data: null` | The operation's selections nest deeper than 15 levels, checked before the complexity ceiling. No query of this schema needs that depth with its full selection |
+| `COMPLEXITY_LIMIT_EXCEEDED` | 200, with `data: null` | The operation is over the complexity ceiling of 500. In practice, more than four root fields. Split the batch |
 | `PERSISTED_QUERY_NOT_FOUND` | 200 | A request carried only the hash of a document the API does not hold. Send it again with the document. `@mountaya/client` does this for you |
 
 A 422 means the query text is wrong, not the argument values. Run `python3 scripts/introspect.py` and compare field names.

@@ -77,7 +77,7 @@ Environment variables (optional):
   MOUNTAYA_DATA_BASE_URL     Override Data API base URL (default: https://data.mountaya.com)
 
 Examples:
-  python3 scripts/query.py '{ directions(input: { activity: HIKING_AND_TRAIL, waypoints: [[6.8712, 45.9231], [6.9271, 45.9682]] }) { routes { distance duration summary } } }'
+  python3 scripts/query.py '{ directions(input: { activity: HIKING_AND_TRAIL, waypoints: [[6.8712, 45.9231], [6.9271, 45.9822]] }) { routes { distance duration summary } } }'
 
   python3 scripts/query.py --file queries/hike.graphql
 
