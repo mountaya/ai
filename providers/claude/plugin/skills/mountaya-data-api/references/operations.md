@@ -64,10 +64,11 @@ A route through an ordered list of waypoints.
 | `NOT_REQUESTED` | No `avoid` list was given |
 | `NOT_NEEDED` | Nothing named was crossed, so nothing was re-routed |
 | `APPLIED` | The route returned is the re-routed one. Up to about 10 km of hazardous way is excluded, so a longer hazard can still be crossed, and a different hazard can appear |
-| `NO_ROUTE` | No route survived the exclusion. The original route is returned and still crosses the hazard. Usually a waypoint sits on the hazardous way |
+| `NO_ROUTE` | No route survived the exclusion. The original route is returned and still crosses the hazard. Usually a waypoint sits on the hazardous way. When the re-route failed on Mountaya's side instead, an `INTERNAL_ERROR` entry sits in `errors` beside the route, and the request is recorded as a failure |
 
 - For `SKI_TOURING`, `CROSS_COUNTRY_SKIING` and `SNOWSHOE_WALKING`, `avoidance` is always `NOT_NEEDED`: those routes carry no per-stretch hazard data, so the advisories alone say what is crossed.
 - `steps` index the same coordinate array as the analysis ranges. `fromIndex` and `toIndex` are inclusive.
+- Of the routing engine's refusals, only three are yours to fix: a point no routable way reaches and waypoints no route connects, both `VALIDATION_FAILED` at `["input", "waypoints"]`, and waypoints within the 100 km bound that the engine still measures past it, `VALIDATION_FAILED` at `["input"]` with the engine's own message in English. Every other failure of the engine is `INTERNAL_ERROR`: retry it, never change the request for it.
 
 ## suggestions
 
@@ -92,6 +93,7 @@ Loop or point-to-point candidates shaped to a target distance.
 | `seeds` | `include` pins seeds, `exclude` (at most 100) filters them out of fresh candidates |
 
 - Suggested routes never cross a tollway or an access-restricted way. There is no `avoid` input. When no hazard-free candidate exists the query fails with a validation error. Use `directions` when the user wants to go through one deliberately.
+- A request no candidate survives is `VALIDATION_FAILED` at `["input", "start"]` only when the routing engine found no routable point or no route for every candidate, and `INTERNAL_ERROR` as soon as one failed on Mountaya's side. A candidate that failed there is asked once more when the time budget allows; one still failing leaves the candidates that survived, with an `INTERNAL_ERROR` entry in `errors` beside them, and the request is recorded as a failure.
 - `distance` is a target, not a promise: rank on the returned `distance`.
 - A positive `ascent` drops every fresh candidate more than 50% above or below it, so fewer routes than `candidates`, or none, can come back with no error.
 - `seeds.include` may hold no more entries than `candidates`, with no repeats. To reproduce a route, pass its `seed` with `candidates: 1` and the same `start`, `end`, `distance` and `points`.
@@ -111,14 +113,14 @@ Reachability polygons from one or more locations.
 | Argument | Bound |
 | --- | --- |
 | `activity`, `locations`, `range`, `rangeType` | Required |
-| `locations` | 1 to 5 |
+| `locations` | 1 or 2. Each is placed on the activity's network before any polygon is computed: one no way of the activity lies near (a point in a lake, out at sea) is `VALIDATION_FAILED` at `["input", "locations", i]` |
 | `range` | 1 to 6 values, each greater than 0 and at most 7,200 seconds (`TIME`) or 25,000 meters (`DISTANCE`). Several values give concentric polygons |
 | `rangeType` | `TIME` (seconds) or `DISTANCE` (meters) |
 | `speed` | A finite number greater than 0, and only with `rangeType: TIME`. Paired with `DISTANCE` it is a validation error, not ignored |
 
 A `TIME` budget is measured with the routing engine's own travel-time model, not the terrain-aware model behind `duration` on a route. An isochrone's edge and a route's duration are not interchangeable figures.
 
-`speed` widens or narrows the polygon: the time budget is stretched by the ratio of that pace to the engine's own, 5 km/h on foot and on skis and 20 km/h for `ROAD_CYCLING`. The stretched budget is held to the same 7,200 seconds, so a speed that takes any range value past it is `VALIDATION_FAILED` at `["input", "speed"]`. At 10 km/h on foot, every range value must be at most 3,600 seconds. A request within these bounds that the routing engine still refuses is `VALIDATION_FAILED` at `["input"]`, with the engine's own message in English.
+`speed` widens or narrows the polygon: the time budget is stretched by the ratio of that pace to the engine's own, 5 km/h on foot and on skis and 20 km/h for `ROAD_CYCLING`. The stretched budget is held to the same 7,200 seconds, so a speed that takes any range value past it is `VALIDATION_FAILED` at `["input", "speed"]`. At 10 km/h on foot, every range value must be at most 3,600 seconds. Any failure of the routing engine after a request passes these bounds, a limit of its own included, is `INTERNAL_ERROR`.
 
 ## matrix
 
@@ -135,11 +137,11 @@ Travel time and distance between locations.
 | Argument | Bound |
 | --- | --- |
 | `activity`, `locations`, `metrics` | Required |
-| `locations` | 2 to 50. A request the routing engine refuses within those bounds is `VALIDATION_FAILED` at `["input"]`, with the engine's own message |
+| `locations` | 2 to 50, no two more than 20 km apart in a straight line: farther is `VALIDATION_FAILED` at `["input", "locations"]`. A request the routing engine refuses or cannot compute within those bounds is `INTERNAL_ERROR` |
 | `metrics` | At least one of `DURATION`, `DISTANCE` |
 | `sources`, `destinations` | Optional index lists into `locations`, at most 50 each. Each index must exist. Both default to every location |
 
-A grid comes back only for a metric you requested: selecting `distances` without `DISTANCE` in `metrics` yields `null`. A `null` cell means that pair is unreachable.
+A grid comes back only for a metric you requested: selecting `distances` without `DISTANCE` in `metrics` yields `null`. A `null` cell means that pair is unreachable. The costs are the engine's over its whole network, which may cross a ferry, a ford or steps the activity avoids: use `directions` for a route exact to the activity.
 
 ## geocode and reverseGeocode
 
@@ -176,9 +178,9 @@ Points of interest inside a box, within a buffer around a line or polygon, or an
 | `buffered.bufferMeters` | 1 to 5000 |
 | `limit` | Default 50 |
 
-`distanceMeters` on each POI is populated for buffered queries only. It is the straight distance to the geometry's nearest edge, not a routed detour, and `0` for a POI inside a `Polygon` (outside its holes).
+A buffered area is asked as its bounding box, capped at `limit` before the buffer applies, so a long or diagonal line can return fewer POIs than the area holds. `distanceMeters` on each POI is populated for buffered queries only. It is the straight distance to the geometry's nearest edge, not a routed detour, and `0` for a POI inside a `Polygon` (outside its holes).
 
-A query the geocoder itself refuses is `VALIDATION_FAILED` at `["input"]`, with the geocoder's own message in English, as on `geocode` and `reverseGeocode`.
+A query the geocoder refuses is `INTERNAL_ERROR`, as on `geocode` and `reverseGeocode`: every parameter it is asked with is checked or built by the Data API first.
 
 ## search
 
@@ -204,7 +206,7 @@ One full-text search across six targets.
 | `pois`, `categories` | Category filters for the `pois` and `places` targets |
 
 - Each enabled target runs on its own. A target that fails leaves its section `null` and adds an entry to the result's `errors`, so one failure never aborts the others. A section is also `null` when its target was not enabled.
-- When every enabled target fails, a single one included, the field fails as a whole instead: no result and one error, `VALIDATION_FAILED` where every target refused the input and `INTERNAL_ERROR` otherwise. It counts toward neither the monthly allowance nor an invoice.
+- When every enabled target fails, a single one included, the field fails as a whole instead: no result and one error, the refusal of the first target in the order the sections are listed, whatever its code, where every target refused with a `4xx`, and `INTERNAL_ERROR` otherwise. It counts toward neither the monthly allowance nor an invoice, and neither does a request one of whose targets failed on Mountaya's side, which keeps every section that answered. A `ways` target whose `verifyWays` check fails there keeps its section and reports an `INTERNAL_ERROR` entry in `errors`.
 - With no target set, the query succeeds, returns nothing and records no usage, so it counts toward neither the monthly allowance nor an invoice, though it still counts toward the per-minute limit.
 - `itineraries`, `collections` and `zones` list the key's own organization only. Under a session token naming a member, public and private, as they stand (an itinerary or a zone as its draft); under one naming nobody, what a publishable key alone lists: public itineraries and zones currently published, each as last published, and public collections. Another organization's entities are never listed, and neither is a personal one. Read another organization's public itinerary by id with `itinerary`.
 - A collection belongs to an organization, not to a person: every active member sees it, so `isPrivate` on a collection means "members only".
@@ -278,7 +280,8 @@ Surface, way type, slope and duration of a line you already hold, such as a GPX 
 
 - `elevations` holds one value per input coordinate, in order. `fromIndex` and `toIndex` are inclusive.
 - Surface, way-type and trail-difficulty classification covers `HIKING_AND_TRAIL`, `PROFESSIONAL_TRAIL`, `RUNNING` and `ROAD_CYCLING`. The four winter activities return those three lists empty, with elevation, slope and speed still filled in. `GRAVEL_BIKE` and `MOUNTAIN_BIKE` are unavailable, so `analyzeGeometry` refuses them with `VALIDATION_FAILED` at `["input", "activity"]`. See `references/activities-and-enums.md`.
-- `UNKNOWN` in a surface, way-type or difficulty range means "not classified". It is not a finding about the ground.
+- `UNKNOWN` in a surface, way-type or difficulty range means "not classified". It is not a finding about the ground. A stretch the routing engine failed to classify on Mountaya's side is `UNKNOWN` too, and the field then carries an `INTERNAL_ERROR` entry beside the analysis and is recorded as a failure.
+- A vertex beyond 85.0511 degrees of latitude, past the elevation source's coverage, reads `0` in `elevations` (on `directions` and `suggestions` too) and is left out of the ascent, descent, altitude, gradient and slope figures.
 
 ## terrainSamples, terrainProfile, terrainGrid
 
