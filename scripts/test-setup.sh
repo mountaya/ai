@@ -7,7 +7,8 @@
 # The assertions worth keeping in mind:
 #   * --check changes nothing and exits 1 while a step is missing;
 #   * --yes does the steps in order: the git hooks before `entire enable`, so Entire
-#     chains them, and apply.mjs after it, so the files Entire rewrote are rendered back;
+#     chains them, and apply.mjs once every step ran, so what Entire's commands rewrote
+#     (its settings, Brain's guide in AGENTS.md) is rendered back;
 #     .env.sample before the toolchain, which runs on mise with its values;
 #   * a second --yes run calls nothing that changes anything.
 #
@@ -71,7 +72,11 @@ case "\$1 \${2:-}" in
   "agent add") mkdir -p ".\$3"; echo "{\"hooks\":\"entire hooks \$3\"}" >".\$3/hooks.json" ;;
   "disable --uninstall") rm -rf .entire "\$(git rev-parse --git-common-dir)/hooks/post-commit" ;;
   "brain path") echo "$SCRATCH/brains/\$(basename "\$3")" ;;
-  "brain setup") mkdir -p "$SCRATCH/brains/\$(basename "\$(eval echo \\\${\$#})")" ;;
+  "brain setup")
+    mkdir -p "$SCRATCH/brains/\$(basename "\$(eval echo \\\${\$#})")"
+    # As the real one does: its own agent guide, written into AGENTS.md.
+    printf '\n<!-- entire-agent:begin -->\nRead .entire/agent-guide.md first.\n<!-- entire-agent:end -->\n' >>AGENTS.md
+    ;;
   "brain workspace")
     case "\$3" in
       list) cat "$SCRATCH/workspaces" 2>/dev/null || echo '[]' ;;
@@ -168,6 +173,7 @@ report 'apply.mjs renders the settings back after Entire' "$(jq -e '.commit_link
 report 'Claude Code gets the marketplace' "$(grep -q "claude plugin marketplace add $WORK/ai" "$LOG" && echo yes || echo no)"
 report 'Codex gets the skills for the user, never the repository' "$(grep -q '^npx -y skills add .* -g -y -a codex' "$LOG" && echo yes || echo no)" "$(grep '^npx' "$LOG")"
 report 'Brain is set up without the token-spending backfill' "$(grep -q 'brain setup --no-backfill --no-daemon' "$LOG" && echo yes || echo no)"
+report 'apply.mjs renders AGENTS.md back once every step ran, after Brain wrote its guide into it' "$(! grep -q 'entire-agent' "$REPO/AGENTS.md" && grep -q 'The agent setup matches .agents/manifest.json' "$SCRATCH/out" && echo yes || echo no)" "$(cat "$REPO/AGENTS.md"; grep -A3 'agent setup' "$SCRATCH/out")"
 report 'the repository joins the mountaya workspace' "$(grep -q "brain workspace add mountaya $REPO" "$LOG" && echo yes || echo no)"
 report 'mise installs the pinned toolchain first' "$(grep -q '^mise install' "$LOG" && echo yes || echo no)" "$(grep '^mise' "$LOG")"
 report 'the toolchain runs on mise, with the values .env.sample holds' "$(grep -q '^mise exec -- sh -c' "$LOG" && [ "$(cat "$REPO/toolchain.log" 2>/dev/null)" = 'toolchain bar' ] && echo yes || echo no)" "$(cat "$REPO/toolchain.log" 2>/dev/null)"

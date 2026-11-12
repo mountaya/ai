@@ -10,8 +10,8 @@
 //   --brain-backfill  let `entire brain setup` distill past sessions (spends tokens)
 //
 // Each step checks first and does only what is missing, so running it again is the
-// update. It asks before each change, prints the command it runs, and ends with
-// `apply.mjs --check`. It is the person's to run: it logs in, installs and turns
+// update. It asks before each change, prints the command it runs, and ends by rendering
+// back with `apply.mjs` what those commands rewrote, then `apply.mjs --check`. It is the person's to run: it logs in, installs and turns
 // Entire on. An agent runs it with --check only, which mountaya-core's guard enforces.
 //
 // What it reads: the repository's .agents/manifest.json (`siblings`, `setup`,
@@ -232,8 +232,6 @@ if (git && !standaloneRepo) {
       return missing.length === 0 ? { ok: true, detail: "" } : { ok: false, detail: `missing ${missing.join(", ")}` };
     },
     command: () => entireEnableCommand(repo),
-    // Entire rewrites the files it shares with the generator; render them back.
-    after: () => spawnSync("node", [path.join(AI, "scripts/apply.mjs"), repo], { stdio: "ignore" }),
   });
 }
 
@@ -404,6 +402,7 @@ for (const tool of baseline.tools.filter((tool) => !tool.required)) {
 
 console.log(paint("1", `${name}: ${CHECK ? "checking" : "setting up"} with mountayaapp/ai ${version}`));
 let failed = 0;
+let changed = false;
 for (const step of steps) {
   let result = step.check();
   let proposed = null;
@@ -413,7 +412,10 @@ for (const step of steps) {
       proposed = command;
     } else if (await ask(`${step.title}: ${result.detail}. ${command ? `Run \`${command}\`?` : "Fix it?"}`)) {
       const done = step.action ? (step.action(), true) : command ? run(command, step.env?.()) : false;
-      if (done) step.after?.();
+      if (done) {
+        step.after?.();
+        changed = true;
+      }
       result = step.check();
     }
   }
@@ -423,6 +425,11 @@ for (const step of steps) {
   if (!result.ok && step.required) failed += 1;
 }
 prompt?.close();
+
+// Entire's commands rewrite the files they share with the generator: `entire enable` and
+// `entire agent add` the agent settings, `entire brain setup` its guide into AGENTS.md and
+// CLAUDE.md. Rendered back once every step ran, so no step after the last render leaves drift.
+if (changed) spawnSync("node", [path.join(AI, "scripts/apply.mjs"), repo], { stdio: "ignore" });
 
 const check = spawnSync("node", [path.join(AI, "scripts/apply.mjs"), "--check", repo], { encoding: "utf8" });
 const problems = `${check.stdout}${check.stderr}`

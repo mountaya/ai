@@ -238,7 +238,13 @@ case "\$1 \${2:-}" in
 esac
 exit 0
 FAKE
-chmod +x "$SCRATCH/bin/mise"
+# The sibling's CI ran on every commit: this flow is about the hooks, and the runs are driven in
+# the section on siblings.lock.
+cat >"$SCRATCH/bin/depot" <<'FAKE'
+#!/bin/sh
+echo '[{"run_id": "run_ok", "status": "finished"}]'
+FAKE
+chmod +x "$SCRATCH/bin/mise" "$SCRATCH/bin/depot"
 manifest() { jq "$1" "$REPO/.agents/manifest.json" >"$SCRATCH/manifest.json" && mv "$SCRATCH/manifest.json" "$REPO/.agents/manifest.json"; }
 # apply.mjs reports problems here (no Entire, hooks not yet installed): only the files matter.
 render() { node "$ROOT/scripts/apply.mjs" "$REPO" >/dev/null 2>&1; }
@@ -256,9 +262,15 @@ printf 'min_version = "2026.9.15"\n\n[tools]\noras = "%s"\n\n[tasks.ci]\nrun = "
 printf '# sibling\n' >"$SIBLING/AGENTS.md"
 node "$ROOT/scripts/apply.mjs" "$SIBLING" >/dev/null 2>&1
 S add -A && S commit -q -m sibling
-# Pre-commit stops while a sibling is uncommitted or unpushed, so the sibling starts pushed.
-S remote add origin "$REMOTES/schemas"
+# Pre-commit stops while a sibling is uncommitted or unpushed, so the sibling starts pushed. Its
+# origin names it on Entire, as a clone's does, which is where pre-push looks its CI runs up.
+S remote add origin "entire://forge.example/et/acme/schemas"
+S remote set-url --push origin "$REMOTES/schemas"
 S push -q origin main
+S0=$(S rev-parse HEAD)
+# A repository with siblings carries a lock from its first commit, which CI's checkout and pre-push
+# both stop without.
+(cd "$REPO" && sh .agents/siblings pin) >/dev/null 2>&1
 
 # What an earlier version installed, as a clone that had it still holds it.
 mkdir -p "$REPO/.git/hooks" "$REPO/.git/mountaya/ci" "$REPO/.git/mountaya/setup"
@@ -504,7 +516,7 @@ manifest 'del(.pushWarnings)'
 # Siblings: pinned by a person, published as git bundles by their own CI, fetched at their pins in CI.
 S commit -q --allow-empty -m 'sibling: not pushed'
 out=$(cd "$REPO" && sh .agents/siblings pin 2>&1)
-report 'pin refuses a commit no remote branch holds' "$(printf '%s' "$out" | grep -q 'which no remote branch holds' && [ ! -e "$REPO/siblings.lock" ] && echo yes || echo no)" "$out"
+report 'pin refuses a commit no remote branch holds' "$(printf '%s' "$out" | grep -q 'which no remote branch holds' && grep -qx "schemas $S0" "$REPO/siblings.lock" && echo yes || echo no)" "$out"
 S push -q origin main
 A=$(S rev-parse HEAD)
 printf 'wip\n' >>"$SIBLING/file"
@@ -657,7 +669,7 @@ report 'a manifest that still declares ci is refused' "$(printf '%s' "$out" | gr
 rm -rf "$SCRATCH"
 
 # siblings.lock is what was tested: pre-commit stops while any sibling is uncommitted or unpushed,
-# pins each sibling whose HEAD moved and stages the lock, pre-push stops a push carrying a pin CI could never fetch, status says where each pin
+# pins each sibling whose HEAD moved and stages the lock, pre-push stops a push carrying no lock or a pin CI could never fetch, status says where each pin
 # stands, and CI's checkout waits for a bundle not published yet. A consumer reads two siblings,
 # each with a bare remote. A sibling's origin names it on Entire, as a clone's does, and pushes to
 # its bare remote. A fake depot answers from $FAKES/runs, one "<commit> <status>" line per run, and
@@ -741,6 +753,38 @@ advance schemas 'schemas: first' push
 advance ai 'ai: first' push
 S1=$(X schemas rev-parse HEAD)
 A1=$(X ai rev-parse HEAD)
+
+# A clone that committed without its hooks, as a fresh `git init` does before setup: pre-push stops
+# the push CI's checkout would stop, and the lock pin then writes goes into the next commit.
+FRESH="$FAKES/fresh"
+git init -q --bare -b main "$FAKES/remotes/fresh.git"
+git init -q -b main "$FRESH"
+mkdir -p "$FRESH/.agents"
+cp "$CONS/.agents/manifest.json" "$FRESH/.agents/manifest.json"
+cp "$CONS/mise.toml" "$FRESH/mise.toml"
+printf '# fresh\n' >"$FRESH/AGENTS.md"
+node "$ROOT/scripts/apply.mjs" "$FRESH" >/dev/null 2>&1
+F() { PATH="$FAKES/bin:$PATH" git -C "$FRESH" -c user.name=test -c user.email=test@example.com "$@"; }
+fresh_landed() { [ "$(git --git-dir="$FAKES/remotes/fresh.git" rev-parse -q --verify refs/heads/main)" = "$(F rev-parse HEAD)" ]; }
+F remote add origin "$FAKES/remotes/fresh.git"
+printf 'init\n' >"$FRESH/file"
+F add file
+F commit -q --no-verify -m init >/dev/null 2>&1
+out=$(F push origin main 2>&1)
+rc=$?
+report 'pre-push stops a push whose commit carries no siblings.lock, saying how to write and commit it' "$([ $rc -ne 0 ] && ! fresh_landed && printf '%s' "$out" | grep -qF "$(short7 "$(F rev-parse HEAD)") carries no siblings.lock, so CI cannot know which sibling commits to test it against." && printf '%s' "$out" | grep -qF 'sh .agents/siblings pin, then commit siblings.lock and push again.' && printf '%s' "$out" | grep -q 'so nothing was pushed' && echo yes || echo no)" "$out"
+(cd "$FRESH" && PATH="$FAKES/bin:$PATH" sh .agents/siblings pin) >/dev/null 2>&1
+printf 'two\n' >>"$FRESH/file"
+out=$(F commit -q -m partial -- file 2>&1)
+report 'git commit <paths> with a lock no commit carries stops, saying to commit it with the paths' "$([ "$(F log -1 --format=%s)" = init ] && printf '%s' "$out" | grep -qF 'siblings.lock is not committed yet' && printf '%s' "$out" | grep -qF 'git commit <paths> siblings.lock' && echo yes || echo no)" "$out"
+F add file
+out=$(F commit -q -m pinned 2>&1)
+report 'a lock pin wrote and nobody staged goes into the next commit' "$([ "$(F log -1 --format=%s)" = pinned ] && F show HEAD:siblings.lock 2>/dev/null | grep -qx "schemas $S1" && F show HEAD:siblings.lock 2>/dev/null | grep -qx "ai $A1" && [ -z "$(F status --porcelain -- siblings.lock)" ] && echo yes || echo no)" "$out $(F status --porcelain -- siblings.lock)"
+ran "$S1" finished
+ran "$A1" finished
+out=$(F push origin main 2>&1)
+report 'and once the pushed commit carries it, the push lands' "$(fresh_landed && echo yes || echo no)" "$out"
+rm -rf "$FRESH" "$FAKES/remotes/fresh.git"
 
 printf 'one\n' >"$CONS/file"
 C add -A

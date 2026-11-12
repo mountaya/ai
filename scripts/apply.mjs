@@ -530,7 +530,7 @@ function toolingBlock(repo, manifest, list) {
       ? [
           manifest.runner === "none"
             ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
-            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, and `sh .agents/siblings pin` moves pins by hand.",
+            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose commit carries no lock, which CI's checkout stops on, or whose pin no remote branch holds or its sibling's CI never ran on, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, and `sh .agents/siblings pin` moves pins by hand.",
         ]
       : []),
     ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
@@ -685,7 +685,7 @@ function contributingBlock(repo, manifest, list) {
         ? [
             manifest.runner === "none"
               ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` stops while any of them has uncommitted or untracked files or a HEAD no remote branch holds, naming each one, then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work); `pre-push` stops a push whose pin no remote branch holds, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
-              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose pin no remote branch holds, or whose sibling's CI never ran on it, and `sh .agents/siblings status` shows where each pin stands. A pin may name an unreleased commit on any branch.",
+              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose commit carries no `siblings.lock`, or whose pin no remote branch holds or its sibling's CI never ran on, and `sh .agents/siblings status` shows where each pin stands. A pin may name an unreleased commit on any branch.",
           ]
         : []),
       ...(publishesBundles(repo) ? ["Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step."] : []),
@@ -784,7 +784,7 @@ function agentsDirBlock(repo, manifest) {
             ? [
                 manifest.runner === "none"
                   ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit stops while any of them has uncommitted work or an unpushed HEAD, then records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), and `status`, `pin` and `check` show, move and check the pins by hand. Rendered. |"
-                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying a pin CI could never fetch (`verify`), and `status` and `pin` show and move the pins by hand. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
+                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying no lock or a pin CI could never fetch (`verify`), and `status` and `pin` show and move the pins by hand. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
               ]
             : publishesBundles(repo)
               ? ["| `siblings` | Publishes each pushed commit, in CI, as the bundle the repositories that read this one fetch. Rendered. |"]
@@ -1079,9 +1079,9 @@ function prePushHook(manifest) {
             "# remote branch holds, which no other clone could fetch: `sh .agents/siblings verify`.",
           ]
         : [
-            "# It stops a push only where siblings.lock, in a pushed commit, pins a sibling commit CI",
-            "# could never fetch: one no remote branch holds, or one its sibling's CI never ran on, so",
-            "# no bundle of it exists (`sh .agents/siblings verify`).",
+            "# It stops a push only where a pushed commit carries no siblings.lock, or one that pins a",
+            "# sibling commit CI could never fetch: one no remote branch holds, or one its sibling's CI",
+            "# never ran on, so no bundle of it exists (`sh .agents/siblings verify`).",
           ]
       : ["# It never stops a push."]),
     "# .git/hooks/pre-push runs this file, directly or chained by Entire as",
@@ -1092,7 +1092,7 @@ function prePushHook(manifest) {
           "# <remote ref> <remote commit>, which Entire's step leaves in place and this one hands on.",
           "# Where a hook before this one read them, each local branch ahead of its upstream stands for",
           "# them, and the hook says so.",
-          `# No set -e: a failure here never stops the push${siblings ? `; only ${none ? "a pin no remote branch holds" : "a pin CI could never fetch"} does` : ""}.`,
+          `# No set -e: a failure here never stops the push${siblings ? `; only ${none ? "a pin no remote branch holds" : "a missing lock or a pin CI could never fetch"} does` : ""}.`,
         ]
       : ["# Arguments: <remote> <url>. Stdin carries the pushed refs and is left to Entire.", "# No set -e: a failure here must never stop the push."]),
     'cd "$(git rev-parse --show-toplevel)" || exit 0',
@@ -1137,7 +1137,7 @@ function prePushHook(manifest) {
           'if [ -n "$commits" ] && ! sh .agents/siblings verify $commits </dev/null; then',
           none
             ? "  printf '[pre-push] siblings.lock pins a sibling commit no remote branch holds, so nothing was pushed. `git push --no-verify` pushes anyway.\\n' >&2"
-            : "  printf '[pre-push] siblings.lock pins a sibling commit CI could never fetch, so nothing was pushed. `git push --no-verify` pushes anyway.\\n' >&2",
+            : "  printf '[pre-push] the sibling check above stopped this push, so nothing was pushed. `git push --no-verify` pushes anyway.\\n' >&2",
           "  exit 1",
           "fi",
           "",
@@ -1350,7 +1350,8 @@ function siblingsScript(repo, manifest) {
           "# against. It only moves a pin forward: a sibling behind or diverged from its pin stops the",
           "# commit. It leaves alone a sibling that is not checked out, the pin of each one",
           "# SIBLINGS_ALLOW_DRIFT names (space or comma separated), and every pin of a commit that changes",
-          "# siblings.lock itself or concludes a merge.",
+          "# siblings.lock itself or concludes a merge. A lock no commit carries yet, as pin writes it",
+          "# before a repository's first commit with it, goes into the commit, staged or not.",
           "# Under `git commit <paths>` git commits from an index of its own, which sync cannot stage into:",
           "# it stops there and says what to run instead.",
           "#",
@@ -1362,6 +1363,7 @@ function siblingsScript(repo, manifest) {
                 "# running, failed or cancelled, and where depot cannot say.",
               ]
             : ["# tree's, with no commit named), and stops where no remote branch holds a pin."]),
+          ...(fetches ? ["# It also stops a pushed commit that carries no siblings.lock, on which CI's checkout stops."] : []),
           ...(fetches || publishes ? ["#"] : []),
         ]
       : []),
@@ -1680,13 +1682,18 @@ function siblingsScript(repo, manifest) {
           "    fi",
           '    moving="$moving $sync_name"',
           "  done",
-          '  [ -n "$moving" ] || return 0',
+          '  if [ -z "$moving" ]; then',
+          `    # A lock no commit carries yet, as pin writes it before the first commit with it: ${fetches ? "CI stops on a commit without one" : "a commit without one pins nothing"},`,
+          "    # so this commit carries it, staged or not.",
+          '    [ "$sync_tracked" = no ] && [ -f "$lock" ] || return 0',
+          "  fi",
           "  # shellcheck disable=SC2086 # one word per sibling",
           '  sync_now=$(relock "$sync_staged" $moving) || exit 1',
           "  # `git commit <paths>` commits from an index of its own, next-index-<pid>.lock: what is staged",
           "  # there is committed, and the index git keeps afterwards never hears of it.",
           '  case "${GIT_INDEX_FILE:-}" in',
           "    next-index-*.lock | */next-index-*.lock)",
+          '      [ -n "$moving" ] || die "$lock is not committed yet, and \\`git commit <paths>\\` commits from an index of its own, which this hook cannot stage it into." "Commit again with $lock among the paths: git commit <paths> $lock"',
           '      sync_moves=""',
           '      for sync_name in $moving; do sync_moves="$sync_moves, $sync_name $(short "$(pin_of "$sync_staged" "$sync_name")") -> $(short "$(pin_of "$sync_now" "$sync_name")")"; done',
           "      # shellcheck disable=SC2086 # one word per sibling",
@@ -1780,21 +1787,43 @@ function siblingsScript(repo, manifest) {
           "}",
           "",
           "# verify [<commit>...]: before a push, siblings.lock as each pushed commit holds it, or as the",
-          `# working tree holds it with no commit named. Exits 1 where a pin could never reach ${reach}.`,
+          `# working tree holds it with no commit named. Exits 1 where a pin could never reach ${reach}${fetches ? ", or where a commit carries no lock, which CI's checkout stops on" : ""}.`,
           "verify() {",
           "  verify_blocked=no",
           '  verify_seen=" "',
           '  [ "$#" -gt 0 ] || set -- ""',
           '  for verify_commit in "$@"; do',
-          '    if [ -z "$verify_commit" ]; then',
-          '      [ -f "$lock" ] || continue',
-          "      verify_text=$(lock_text)",
-          "      verify_label=$lock",
-          "    else",
-          "      # A commit without a lock pins nothing.",
-          '      verify_text=$(git show "$verify_commit:$lock" 2>/dev/null) || continue',
-          '      verify_label="$lock at $(short "$verify_commit")"',
-          "    fi",
+          ...(fetches
+            ? [
+                '    if [ -z "$verify_commit" ]; then',
+                '      if [ ! -f "$lock" ]; then',
+                `        problem "${missingLock}" "sh .agents/siblings pin"`,
+                "        verify_blocked=yes",
+                "        continue",
+                "      fi",
+                "      verify_text=$(lock_text)",
+                "      verify_label=$lock",
+                '    elif ! verify_text=$(git show "$verify_commit:$lock" 2>/dev/null); then',
+                "      # CI checks each sibling out at the pin the pushed commit carries, and stops on a commit",
+                "      # that carries none: a clone whose hooks were never installed commits one.",
+                '      problem "$(short "$verify_commit") carries no $lock, so CI cannot know which sibling commits to test it against." "sh .agents/siblings pin, then commit $lock and push again."',
+                "      verify_blocked=yes",
+                "      continue",
+                "    else",
+                '      verify_label="$lock at $(short "$verify_commit")"',
+                "    fi",
+              ]
+            : [
+                '    if [ -z "$verify_commit" ]; then',
+                '      [ -f "$lock" ] || continue',
+                "      verify_text=$(lock_text)",
+                "      verify_label=$lock",
+                "    else",
+                "      # A commit without a lock pins nothing.",
+                '      verify_text=$(git show "$verify_commit:$lock" 2>/dev/null) || continue',
+                '      verify_label="$lock at $(short "$verify_commit")"',
+                "    fi",
+              ]),
           '    well_formed "$verify_text" "$verify_label"',
           '    pins_every "$verify_text" "$verify_label"',
           "    for verify_name in $siblings; do",
@@ -2274,8 +2303,10 @@ function githooks(repo, manifest) {
 }
 
 // A lock that pins something other than the manifest's siblings tests the wrong thing in CI.
-// A missing one is not reported here: it is written once the siblings are pushed, and CI
-// stops on it with the command that writes it.
+// A missing one is not reported here, since it cannot be written before the siblings are
+// pushed: pre-commit writes and stages it then, pre-push stops a pushed commit without it,
+// and CI stops on it too. In a clone whose hooks were never installed only CI does: those
+// missing hooks are what --check reports there.
 function checkSiblingsLock(repo, manifest) {
   const file = path.join(repo, "siblings.lock");
   const siblings = manifest.siblings ?? [];
