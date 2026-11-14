@@ -79,7 +79,7 @@ These carry the HTTP status their code names.
 
 Several of these at once are answered in a fixed order, the first check failed alone: `405`, the key's `401`, the calling page's `403`, the session token's `401`, the product's `402`, the scope's `403`, the payment method's `402`, `429`, `413`, `400`. Every `401` carries the same message and a `WWW-Authenticate` header, so the order, not the text, tells the causes apart. The `mountaya-auth` skill, `references/errors-and-limits.md`, explains it.
 
-Every answer, a `200` and a refusal alike, carries `X-Request-Id`, and every answer the limits weighed, a `200`, a `429` and a refusal made after the limits, carries the `RateLimit-Policy` and `RateLimit` fields, a `"minute"` policy counted in requests and, where the agreement sets an allowance, a `"month"` policy counted in root fields answered without an error. The `mountaya-auth` skill reads them.
+Every answer, a `200` and a refusal alike, carries `X-Request-Id`, and every answer the limits weighed, a `200`, a `429` and a refusal made after the limits, carries the `RateLimit-Policy` and `RateLimit` fields, a `"minute"` policy counted in requests and, unless the agreement leaves the allowance unlimited, a `"month"` policy counted in root fields answered without an error. The `mountaya-auth` skill reads them.
 
 A `401` on a script that worked minutes earlier is an expired session token: run `python3 ../mountaya-auth/scripts/session.py --no-cache` or simply re-run the query, since the cache drops a token one minute before it expires.
 

@@ -171,7 +171,7 @@ Counted in fixed windows, a minute for every limit but the daily ones on invitat
 
 These figures are a snapshot of contract `v0.8.0` taken 2026-11. An agreement can raise, lower or remove the Data API's and the Tile API's, and no read made with a key returns the figures it sets: size concurrency from the standard figures and treat a `429` as the signal. Check https://docs.mountaya.com/en/conventions/rate-limits/ before quoting a number.
 
-An agreement may also set a monthly allowance on the Data API, which the MCP Server's calls count toward, and on the Tile API, and none applies unless it names one. On the Data API it counts the root fields answered without an error over the organization's billing period in UTC (the days the current invoice of its Data API subscription bills, or else a month from the day of the month its agreement names, or else the calendar month), so a query asking two root fields counts two once both are answered. On the Tile API it counts the tiles served to the organization's own clients and to the iframe, the base map excepted. Mountaya's other surfaces never count toward it and are never refused for it. Once it is spent, every request it counts answers `429` with `Retry-After`, the whole seconds until the next period begins. It is checked before the per-minute limit, so a request it refuses is not counted there.
+Every organization also holds a monthly allowance on the Data API, which the MCP Server's calls count toward, and on the Tile API: 300,000 and 2,000,000 by default, unless its agreement sets another figure or leaves it unlimited. On the Data API it counts the root fields answered without an error over the organization's billing period in UTC (the days the current invoice of its Data API subscription bills, or else a month from the day of the month its agreement names, or else the calendar month), so a query asking two root fields counts two once both are answered. On the Tile API it counts the tiles served to the organization's own clients and to the iframe, the base map excepted. Mountaya's other surfaces never count toward it and are never refused for it. Once it is spent, every request it counts answers `429` with `Retry-After`, the whole seconds until the next period begins. It is checked before the per-minute limit, so a request it refuses is not counted there.
 
 Every `429` but a ceiling's carries `Retry-After`, the whole seconds until the limit lifts, at least 1: at most 60 for a per-minute limit, the seconds until the next day begins in UTC for a daily one, and the seconds until the organization's next billing period begins for a spent allowance. A `429` coded `LIMIT_REACHED` is a ceiling, which no wait lifts, and carries none (see [Ceilings](#ceilings)). A limit counts a request when it arrives, so a refused request counts in its window too. Every limit is best effort: a request that cannot be counted is allowed.
 
@@ -204,14 +204,14 @@ Every surface bounds publishable-key probing the same way. An address that has h
 The Data API and the Tile API send the IETF `RateLimit-Policy` and `RateLimit` fields on every answer the limits weighed, under a key, so a client sees a limit coming: a success, a `429` and a refusal made after the limits. A refusal made before them (the credential, the page, the product's `402`, the scope's `403`) carries neither. The Tile API sends them under a share token too. The Map Studio API sends neither.
 
 ```text
-RateLimit-Policy: "minute";q=60;w=60, "month";q=100000;w=2678400
-RateLimit: "minute";r=59;t=42, "month";r=99000;t=86400
+RateLimit-Policy: "minute";q=60;w=60, "month";q=300000;w=2678400
+RateLimit: "minute";r=59;t=42, "month";r=299000;t=86400
 ```
 
 | Policy | What it counts | Where |
 | --- | --- | --- |
 | `minute` | Your own clients' per-minute limit, in requests, the iframe's tiles included | Both |
-| `month` | Your own clients' monthly allowance: root fields answered without an error on the Data API, tiles on the Tile API, the iframe's included | Only where the agreement sets an allowance |
+| `month` | Your own clients' monthly allowance: root fields answered without an error on the Data API, tiles on the Tile API, the iframe's included | Both, unless the agreement leaves the allowance unlimited |
 | `address` | The bound on one calling address: on the Tile API, for a key sent without a session token or with one naming nobody, the iframe's included, and for a share token; on both APIs for a `studio-embedded` token naming nobody | Both |
 | `member` | The bound on the member a `studio-embedded` token names | Both |
 | `studio-embedded` | The bound every `studio-embedded` token of the organization's keys shares | Both |
