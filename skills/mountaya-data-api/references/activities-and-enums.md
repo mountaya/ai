@@ -19,13 +19,13 @@ The Map Publishing iframe and the Map Studio API take the kebab-case wire form o
 | Hiking and trail running | `HIKING_AND_TRAIL` | `hiking-and-trail` | about 4.5 km/h | about 400 m |
 | Professional trail | `PROFESSIONAL_TRAIL` | `professional-trail` | about 8 km/h | unlimited |
 | Running | `RUNNING` | `running` | about 10 km/h | about 400 m |
+| Road cycling | `ROAD_CYCLING` | `road-cycling` | about 25 km/h | not stated |
+| Gravel biking | `GRAVEL_BIKE` | `gravel-bike` | unavailable | not applicable |
+| Mountain biking | `MOUNTAIN_BIKE` | `mountain-bike` | unavailable | not applicable |
 | Backcountry skiing | `BACKCOUNTRY_SKIING` | `backcountry-skiing` | about 4 km/h | not applicable |
 | Ski touring | `SKI_TOURING` | `ski-touring` | about 4 km/h | unlimited |
 | Cross-country skiing | `CROSS_COUNTRY_SKIING` | `cross-country-skiing` | about 8 km/h | about 400 m |
 | Snowshoe walking | `SNOWSHOE_WALKING` | `snowshoe-walking` | about 3.5 km/h | up to a few km |
-| Gravel biking | `GRAVEL_BIKE` | `gravel-bike` | unavailable | not applicable |
-| Mountain biking | `MOUNTAIN_BIKE` | `mountain-bike` | unavailable | not applicable |
-| Road cycling | `ROAD_CYCLING` | `road-cycling` | about 25 km/h | not stated |
 
 **Default speed** is the pace on level ground that durations start from when no `speed` is passed. The travel-time model then slows each stretch on a climb, a coarse surface or a technical trail.
 
@@ -39,11 +39,11 @@ The Map Publishing iframe and the Map Studio API take the kebab-case wire form o
 | Professional trail | Yes, off-network | Yes |
 | Running | Yes | Yes |
 | Road cycling | Yes, on the paved network | Yes, trail difficulty on the mountain-biking scale |
+| Gravel biking, mountain biking | No. Unavailable: every query refuses them, `analyzeGeometry` included | No |
+| Backcountry skiing | No. Freehand line only: the client draws the route | No |
 | Ski touring | Yes, off-network | No |
 | Cross-country skiing | Yes | No |
 | Snowshoe walking | Yes | No |
-| Backcountry skiing | No. Freehand line only: the client draws the route | No |
-| Gravel biking, mountain biking | No. Unavailable: every query refuses them, `analyzeGeometry` included | No |
 
 - All ten values pass GraphQL enum validation, so the schema alone does not say what an activity can do. A routing query does not accept an activity that has no routing profile, backcountry skiing, and no query accepts the two unavailable ones, gravel biking and mountain biking: they fail with `VALIDATION_FAILED` at `["input", "activity"]`.
 - `slopeInfo` and `speedInfo` need no road network and are populated for every activity that returns an analysis. `surfaceInfo`, `wayTypeInfo` and `trailDifficultyInfo` are populated for the four analyzed activities only, so check that the lists are not empty before reporting a surface breakdown.
