@@ -45,7 +45,7 @@ Whether a collection draws its itineraries and its zones is an organization sett
 | `terrain` | `topo` | The basemap slug |
 | `terrain_variant` | `light` | `light` or `dark` |
 | `segments_color` | none | One hex color for every segment, the start and end markers and the profile bands. Waypoint markers keep their own colors |
-| `with_access_restrictions` | `true` | `true` or `false`: whether the route's restricted stretches, from a private track to a way closed to everyone, are drawn as stripes with a warning icon per kind, from the zoom the waypoints show at. No safety rule caps it |
+| `with_access_restrictions` | `true` | `true` or `false`: whether the route's restricted stretches, from a private track to a way closed to everyone, are drawn hatched, with a warning icon per kind, from the zoom the waypoints show at. No safety rule caps it |
 | `overlay` | none | One overlay to show on load, by slug such as `temperature-actual` |
 | `enrichments` | none | Enrichment overlays to stack on load, by slug such as `hillshade`. Repeat the parameter for several |
 | `time_offset` | now | Forecast time for weather and snow overlays, in minutes from the viewer's clock. Negative is the past. Clamped to roughly 71 hours back and 6 days forward |

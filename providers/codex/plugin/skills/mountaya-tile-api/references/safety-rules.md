@@ -47,6 +47,8 @@ The list answers two questions:
 
 A host with an underscore and an IPv6 address are accepted on the API but cannot frame the iframe: no browser accepts either in the `frame-ancestors` policy that names the sites allowed to frame a page. Embed from a host name without an underscore.
 
+The list holds as many entries as the organization's agreement allows: 1 unless the agreement says otherwise, which may name any count or no limit. A settings write that would leave more entries than that, and more than the list holds, answers `429` coded `LIMIT_REACHED` at `allowed-domains` and changes nothing: remove an entry first, or ask Mountaya to raise the limit. A list over a lowered limit is kept, and its entries may still be edited or removed. Whatever the agreement allows, one list holds 100 entries at most.
+
 ## Rules versus default props
 
 The organization also holds **default props** (`EmbeddedStudioDefaultProps`): starting values for an embed, which a URL parameter may override. Rules are limits; defaults are proposals.
@@ -73,6 +75,7 @@ A specification served to a publishable key already reflects the zoom bounds and
 - Assuming an empty `domains` list locks the API down. It lets every page call the API with the key: list the sites to restrict it.
 - Assuming an empty `domains` list lets the Map Publishing iframe load anywhere. It frames the iframe on no site but Mountaya's own: list each site that embeds it.
 - Writing a `domains` entry as a URL (`https://maps.example.com/`) or a wildcard (`*.example.com`). The write answers `400`: send the host, and a port where the site uses one.
+- Retrying a settings write answered `429` coded `LIMIT_REACHED` at `allowed-domains`. No wait lifts it: remove an entry, or have the agreement raise the limit.
 - Hunting for a scope problem when overlays answer `403`. Check `with_overlays` first: it is empty until Mountaya lists slugs or `"*"` as the agreement states.
 - Expecting an error when a collection layer is switched off. The layer is withheld and the response is still a success.
 - Trying to raise a rule from a URL parameter or a `postMessage`. Only an owner or an admin can change one, in the organization settings, and not even they can change `with_overlays`, `with_overlays_control`, or `domains` on an organization billed by agreement: Mountaya sets those under the agreement.

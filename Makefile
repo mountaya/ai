@@ -6,10 +6,11 @@ help: ## List targets
 sync: ## Rebuild every derived file (providers, marketplaces, shared blocks)
 	node scripts/sync.mjs
 
-test: ## Run the hook, setup and HTTP helper fixture tests
+test: ## Run the hook, setup, HTTP helper and webhook signature fixture tests
 	bash scripts/test-hooks.sh
 	bash scripts/test-setup.sh
 	python3 -I -B scripts/test-http.py
+	python3 -I -B scripts/test-webhook-signature.py
 
 check: ## The gate to run before pushing: drift, validation, hook, setup and helper tests
 	node scripts/sync.mjs --check

@@ -4,7 +4,7 @@ Everything public that helps an AI agent build with [Mountaya](https://www.mount
 contribute to a Mountaya repository:
 
 - **Agent skills** for the Mountaya products: Map Publishing, Embedded Studio and SDKs & Elements
-  in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication.
+  in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks.
 - **The Mountaya MCP server** configuration for Claude Code, Cursor, Codex and Gemini CLI.
 - **Engineering plugins**: the conventions Mountaya's public repositories share
   (TypeScript, Dart, Flutter, Kotlin, Swift) and the tooling policy that goes with them.
@@ -21,6 +21,7 @@ Entire login are needed); `<ai-repo>` below stands for the path of that checkout
 | Skill | Product | Use it to |
 | --- | --- | --- |
 | `mountaya-auth` | All | Set up publishable keys, secret keys and session tokens; send and retry writes safely; read rate limits and errors. Every other skill relies on it. |
+| `mountaya-webhooks` | All | Receive and verify signed webhook events, handle retries, duplicates and ordering, recover missed events, and find what emits each event. |
 | `mountaya-map-publishing` | Map Publishing | Publish a read-only interactive map in an iframe. |
 | `mountaya-sdk-typescript` | Embedded Studio, SDKs & Elements | Pick and use the `@mountaya/*` packages, from the embedded studio to the API client. |
 | `mountaya-data-api` | Data API | Compute routes, suggestions, isochrones and matrices; geocode; read terrain; analyze geometry. |

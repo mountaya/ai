@@ -32,6 +32,7 @@ standard-library Python.
 | `bash scripts/test-hooks.sh` | A guard that denies, allows or nudges the wrong command; a rendered git hook that commits, pushes or warns when it should not, a rendered CI workflow or siblings script that runs the wrong thing |
 | `bash scripts/test-setup.sh` | A setup step that runs out of order, changes something under `--check`, or runs twice |
 | `python3 -I -B scripts/test-http.py` | A skill script that repeats a request it should not, drops its `Idempotency-Key` between attempts, or waits past its budget |
+| `python3 -I -B scripts/test-webhook-signature.py` | A webhook signature check that disagrees with the contract's signature vectors, or a copy of those vectors that no longer matches `../schemas` |
 
 ## Writing a skill
 

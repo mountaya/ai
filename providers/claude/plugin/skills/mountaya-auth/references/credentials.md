@@ -36,7 +36,7 @@ A key stores exactly the list of scopes it was given, and a key in force carries
 | `data` | The Data API, called directly | Needs the Data API product. Does not open the MCP Server. |
 | `mcp` | The Data API, reached through the MCP Server | Needs the Data API product. Does not open the Data API directly. |
 | `tiles` | The Tile API: specifications and `{z}/{x}/{y}` tiles | Needs the Tile API product. |
-| `management` | The organization's account: its keys, members, invitations, settings, AI provider configuration, usage and billing | Belongs to no product. Carried alone, on a key of its own that never ships to a client. |
+| `management` | The organization's account: its keys, members, invitations, settings, AI provider configuration, usage, billing and webhook endpoints | Belongs to no product. Carried alone, on a key of its own that never ships to a client. |
 
 Two consequences that are easy to get wrong:
 
@@ -107,7 +107,7 @@ Where these sit among the other refusals is in `errors-and-limits.md`, under "Wh
 | `management` operation | Role the token's user needs |
 | --- | --- |
 | Reading the members, the invitations, the settings and the AI provider configuration | Any role |
-| Reading the publishable keys, both usage reads and the billing; every change to the account but the ones below | **owner** or **admin** |
+| Reading the publishable keys, both usage reads, the billing and every webhook read, the event type catalog included; every change to the account but the ones below | **owner** or **admin** |
 | Leaving the organization (`deleteOrganizationMember` naming yourself) | **contributor** or **viewer** |
 | Granting `admin`, changing or taking away an admin's role (one's own included), removing an admin, inviting with the role `admin`, and an admin or the owner leaving | Nobody under a key: `403` |
 | The AI provider and billing product catalogs | None |
