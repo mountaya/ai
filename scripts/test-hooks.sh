@@ -1345,6 +1345,28 @@ report 'the first run pushes Entire'"'"'s main and every release tag, and nothin
 out=$(mirror_run)
 rc=$?
 report 'run again, it changes nothing and passes' "$([ $rc -eq 0 ] && [ "$(on_mirror refs/heads/main)" = "$(W rev-parse main)" ] && echo yes || echo no)" "exit $rc: $out"
+# A run a release tag started: actions/checkout leaves that tag pointing at its commit, not at the
+# annotated tag Entire holds. Whichever of the two runs a release starts goes first, the mirror gets
+# the annotated tag, and the other run finds it there.
+mirror_run_from_tag() {
+  rm -rf "$MIR/ci"
+  git clone -q "$MIR/entire.git" "$MIR/ci"
+  git -C "$MIR/ci" tag -f "$1" "$1^{commit}" >/dev/null
+  (cd "$MIR/ci" && PATH="$MIR/bin:$PATH" MIRROR_URL="$MIR/mirror.git" MIRROR_DEPLOY_KEY=key bash "$MIR/push.sh" 2>&1)
+}
+W commit -q --allow-empty -m 'annotated releases'
+W tag -a v0.1.1 -m 'sdk 0.1.1'
+W tag -a '@acme/client@0.1.1' -m '@acme/client@0.1.1'
+W push -q origin main refs/tags/v0.1.1 'refs/tags/@acme/client@0.1.1'
+out=$(mirror_run_from_tag v0.1.1)
+rc=$?
+report 'a run a tag started, going first, pushes the annotated tag Entire holds, not the commit its checkout left it at' "$([ $rc -eq 0 ] && [ "$(on_mirror refs/tags/v0.1.1)" = "$(W rev-parse refs/tags/v0.1.1)" ] && [ "$(on_mirror 'refs/tags/@acme/client@0.1.1')" = "$(W rev-parse 'refs/tags/@acme/client@0.1.1')" ] && echo yes || echo no)" "exit $rc: $out"
+out=$(mirror_run)
+rc=$?
+report 'and the run main started, after it, finds every tag there and passes' "$([ $rc -eq 0 ] && echo yes || echo no)" "exit $rc: $out"
+out=$(mirror_run_from_tag '@acme/client@0.1.1')
+rc=$?
+report 'as does a run another tag started, after the tag is on the mirror' "$([ $rc -eq 0 ] && [ "$(on_mirror 'refs/tags/@acme/client@0.1.1')" = "$(W rev-parse 'refs/tags/@acme/client@0.1.1')" ] && echo yes || echo no)" "exit $rc: $out"
 W commit -q --allow-empty -m second
 W tag v0.2.0
 W tag '@acme/client@0.2.0'
