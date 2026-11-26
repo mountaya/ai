@@ -1,6 +1,6 @@
 # Returning results and reading errors
 
-Read this before handing a geometry to the user and before handling a failed query. The error vocabulary shared by every Mountaya surface, the 402 codes and the rate limits are in the `mountaya-auth` skill (`references/errors-and-limits.md`, or https://docs.mountaya.com/en/errors/). This file holds only what is specific to the Data API.
+Read this before handing a geometry to the user and before handling a failed query. The error vocabulary shared by every Mountaya surface, the 402 codes and the rate limits are in the `mountaya-auth` skill (`references/errors-and-limits.md`, or https://docs.mountaya.com/en/apis/conventions/errors/). This file holds only what is specific to the Data API.
 
 ## Contents
 
@@ -68,7 +68,7 @@ These carry the HTTP status their code names.
 
 | Status | Code | Cause |
 | --- | --- | --- |
-| 400 | `BAD_REQUEST` | A body not sent as `application/json`, or one that does not decode as a JSON object |
+| 400 | `BAD_REQUEST` | A body not sent as `application/json`, or one that does not decode as a JSON object: a member named twice and text that is not valid UTF-8 (a lone surrogate escape included) among it |
 | 401 | `UNAUTHORIZED` | No publishable key, a secret key sent in its place, an unknown or revoked key, a key of a cancelled organization, or a session token that is absent, malformed, expired or minted for another key |
 | 402 | `PAYMENT_REQUIRED` | The organization does not hold the Data API, which its first card or its agreement switches on, or it is billed by card and has no payment method on file |
 | 403 | `FORBIDDEN` | The key lacks the `data` scope, or the calling page is not among the organization's allowed domains |

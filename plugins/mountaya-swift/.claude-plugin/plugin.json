@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "mountaya-swift",
   "displayName": "Mountaya Swift",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Swift conventions shared across Mountaya's Swift repositories: the API Design Guidelines as Mountaya applies them, Sendable and actor discipline, no force-unwrap, and generated types over raw String.",
   "author": {
     "name": "Mountaya",

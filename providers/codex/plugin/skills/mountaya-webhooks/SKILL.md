@@ -2,7 +2,7 @@
 name: mountaya-webhooks
 description: >-
   Mountaya webhooks: the signed webhook events Mountaya POSTs to an
-  organization's endpoints, the admin.webhooks operations that manage
+  organization's endpoints, the admin unit's webhook operations that manage
   endpoints, events and deliveries, and the task behind each event type. Use
   when receiving Mountaya webhooks, verifying the Mountaya-Signature header,
   choosing the event types an endpoint is sent, handling retries, duplicates
@@ -13,7 +13,7 @@ allowed-tools: Bash(python3:*) Read
 
 # Mountaya webhooks
 
-Every change Mountaya keeps in an organization is recorded as a webhook event, and Mountaya delivers each one, signed, to the endpoints the organization subscribed to its type. This skill covers the receiving side and the `admin.webhooks` operations. Credentials, request conventions and rate limits live in the `mountaya-auth` skill and are not restated here.
+Every change Mountaya keeps in an organization is recorded as a webhook event, and Mountaya delivers each one, signed, to the endpoints the organization subscribed to its type. This skill covers the receiving side and the admin unit's webhook operations: `new MountayaAdmin(mountaya).webhooks` in TypeScript, and `client.admin.webhooks` in Swift, Kotlin and Dart. Credentials, request conventions and rate limits live in the `mountaya-auth` skill and are not restated here.
 
 ## Pinned facts
 
@@ -29,7 +29,14 @@ Every change Mountaya keeps in an organization is recorded as a webhook event, a
 - **Recovery.** `POST /v1/organizations/{organization_id}/webhook-deliveries` (`postOrganizationWebhookDelivery`) resends one event, sends a test event, or redelivers every event since an instant, reaching 30 days back. One redelivery runs at a time for an endpoint, two minutes at least, paced by what the endpoint takes: another asked meanwhile is a `409` coded `REDELIVERY_IN_PROGRESS` naming the one running, and a `since` still to come is a `400`. Before enabling a disabled endpoint, read its `failing_since` (or `disabled_at`), which enabling clears, and redeliver from it. `GET /v1/organizations/{organization_id}/webhook-events` (`getOrganizationWebhookEvents`) lists every event of the last 13 months, whether or not an endpoint was sent it.
 - **2 endpoints unless the organization's agreement says otherwise, 6 at most**, enabled and disabled alike, and never unlimited: each endpoint is sent every event it subscribes to. One more is a ceiling, not a rate limit (`mountaya-auth` skill, `LIMIT_REACHED` at `webhook-endpoints`): delete one, or change the agreement. An organization holding more than a lowered limit keeps its endpoints and creates none until it holds fewer. The writes themselves are rate limited, endpoint writes on one allowance and resends, tests and redeliveries on another (`mountaya-auth` skill, `references/errors-and-limits.md`).
 - **Who manages them.** An owner or an admin, signed in to Mountaya's web application, or through the API with a publishable key carrying `management` and a session token naming that owner or admin. Keys and tokens: the `mountaya-auth` skill.
-- **TypeScript.** The SDK's `constructWebhookEvent(rawBody, signatureHeader, secret, { toleranceSeconds })` checks the signature and the timestamp over the raw body before anything is parsed, and returns the typed event. The operations are the `admin.webhooks` namespace of the client (`mountaya-sdk-typescript` skill).
+- **Every SDK keeps webhooks in its admin unit**, which an app that draws a map or navigates never links. Import the unit on the server that receives and manages them.
+- **TypeScript.** `constructWebhookEvent(rawBody, signatureHeader, secret, { toleranceSeconds, now })`, imported from `@mountaya/client/admin`, checks the signature and the timestamp over the raw body before anything is parsed, and returns the typed event. The operations are `new MountayaAdmin(mountaya).webhooks`, with `MountayaAdmin` from the same entry (`mountaya-sdk-typescript` skill).
+- **Swift, Kotlin and Dart.** The native SDKs, each published at `0.1.0`, do the same on a server, each answering a typed `WebhookEvent`:
+  - Swift: `constructWebhookEvent(rawBody:signatureHeader:secret:tolerance:now:)` from the `MountayaAdmin` product, on macOS or Linux only.
+  - Kotlin: `constructWebhookEvent(rawBody, signatureHeader, secret, tolerance, now)` from the `mountaya-admin` artifact (`com.mountaya.admin`), on the jvm only.
+  - Dart: `constructWebhookEvent(rawBody, signatureHeader, secret, tolerance:, now:)` from `package:mountaya_admin`, on the Dart VM only.
+
+  Once the unit is imported, the operations are `client.admin.webhooks` (the `mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills).
 
 ## What to read for what
 
@@ -37,12 +44,12 @@ Every change Mountaya keeps in an organization is recorded as a webhook event, a
 | --- | --- | --- |
 | What a webhook event is, and how it differs from a live stream | | https://docs.mountaya.com/en/webhooks/ |
 | Create, change, disable or delete an endpoint, and choose its event types | `postOrganizationWebhookEndpoint`, `patchOrganizationWebhookEndpoint`; `enabled_events` takes types, `<family>.*` or `*` | https://docs.mountaya.com/en/webhooks/endpoints/ |
-| Verify a delivery | `constructWebhookEvent` in TypeScript, the HMAC by hand elsewhere, `python3 scripts/verify_signature.py` for one captured delivery | https://docs.mountaya.com/en/webhooks/signatures/ |
+| Verify a delivery | `constructWebhookEvent` in TypeScript, Swift, Kotlin and Dart, the HMAC by hand elsewhere, `python3 scripts/verify_signature.py` for one captured delivery | https://docs.mountaya.com/en/webhooks/signatures/ |
 | Retries, timeouts, duplicates, ordering, health and auto-disable | `getOrganizationWebhookDeliveries`, `getOrganizationWebhookHealth` | https://docs.mountaya.com/en/webhooks/delivery/ |
 | Recover what an endpoint missed, or reconcile with what was recorded | `postOrganizationWebhookDelivery`, `getOrganizationWebhookEvents` | https://docs.mountaya.com/en/webhooks/recovery/ |
 | Send a test event, or receive deliveries while developing | `postOrganizationWebhookDelivery` with `test`; an endpoint's `url` is `https` on a public address | https://docs.mountaya.com/en/webhooks/testing/ |
-| One event type's payload | `getWebhookEventTypes` | https://docs.mountaya.com/en/webhooks/events/ |
-| Which API call or SDK method emits an event, and what else does | The event's `task` | https://docs.mountaya.com/en/webhooks/tasks/ |
+| One event type's payload | `getWebhookEventTypes` | Its family's page, such as https://docs.mountaya.com/en/webhooks/events/itinerary/, one page per family in the Webhooks event reference |
+| Which API call or SDK method emits an event, and what else does | The event's `task`, named under each event on its family's page and on each operation that runs it | The family's page, such as https://docs.mountaya.com/en/webhooks/events/itinerary/ |
 | The key and the session token these operations take | | `mountaya-auth` skill |
 
 Creating, changing or deleting an endpoint, a resend, a test and a redelivery are writes: make one only when the user asks for it, as the policy below says.
@@ -82,7 +89,7 @@ These rules protect the user's organization: its quota, its bill and its data. T
 ## Live documentation
 
 - Webhooks: https://docs.mountaya.com/en/webhooks/
-- Event catalog: https://docs.mountaya.com/en/webhooks/events/
-- Tasks and what triggers them: https://docs.mountaya.com/en/webhooks/tasks/
-- Map Studio API reference, including the webhook operations: https://docs.mountaya.com/en/api-reference/map-studio/
+- The envelope every event shares: https://docs.mountaya.com/en/webhooks/#envelope
+- The event reference, one page per family, each event with its payload and the task that records it: https://docs.mountaya.com/en/webhooks/events/itinerary/ and the pages beside it
+- Map Studio API reference, including the webhook operations: https://docs.mountaya.com/en/apis/map-studio/reference/
 - The contract: https://entire.com/et/mountaya/schemas (`openapi/api/index.yaml`, whose `webhooks` declares every event type; `openapi/api/tasks.yaml`; the signature vectors in `openapi/api/webhooks/signature-vectors.json`)

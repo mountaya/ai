@@ -26,6 +26,8 @@
 //                           and a stop for a pin CI could never fetch) and their installer,
 //                           installed into the clone when it is not yet
 //   .depot/workflows/ci.yml the gate (`ci`) on Depot CI, for every push to Entire
+//   .depot/workflows/mirror.yml   in a repository the baseline mirrors to GitHub: Entire's main and
+//                           its release tags pushed to the mirror, on every push of either
 //   .agents/siblings        pins the siblings CI builds against (siblings.lock), keeps the pins
 //                           on what was tested and pushed, fetches them in CI, and publishes the
 //                           bundles of a repository others read
@@ -51,6 +53,8 @@ import {
   ENTIRE_UNINSTALL,
   entireLeftovers,
   GENERATED,
+  GITHUB_FORMER_ORG,
+  GITHUB_ORG,
   HOOK_MARK,
   baseline,
   cloneCommand,
@@ -59,7 +63,9 @@ import {
   exists,
   forgeUrl,
   gateTasks,
+  githubAddresses,
   hookInstalled,
+  isGenerated,
   isGitRepository,
   isStandalone,
   miseTasks,
@@ -102,10 +108,11 @@ const markers = (repo, name) =>
 // that only works for someone with access to Mountaya's own setup.
 const INTERNAL_TOOLING = [
   /mountaya-ai/i,
-  /mountayaapp\/ai\b/,
+  // Under the GitHub organisation's name and its former one, so a leftover is still caught.
+  /mountaya(?:app)?\/ai\b/,
   /(^|[\s(`"])\.\.\/ai\b/,
   /@mountaya\b/,
-  /github\.com\/mountayaapp\/(schemas|sdk-[a-z]+)\b/,
+  new RegExp(`github\\.com/(${GITHUB_ORG}|${GITHUB_FORMER_ORG})/(schemas|sdk-[a-z]+)\\b`),
   /entire\.com\/et\/mountaya\b/,
   /\/et\/mountaya\//,
   /apply\.mjs/,
@@ -516,6 +523,7 @@ function toolingBlock(repo, manifest, list) {
     );
   }
   lines.push("### Memory of past work", "", ...baseline.memory.map((line) => `- ${line}`), "");
+  const part = partialCi(manifest);
   lines.push(
     "### Review and CI",
     "",
@@ -523,17 +531,24 @@ function toolingBlock(repo, manifest, list) {
       ? [
           manifest.runner === "none"
             ? "- Pre-commit runs formatting and linting (`mise run ci:quick`). No CI runner can build this repository, so the gate (`mise run ci`: tests and the build) runs where you work: run it yourself before you report a change done."
-            : `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): the gate, \`mise run ci\` (tests and the build)${splitGate(manifest)}, each job a check on the commit. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's own gate on your uncommitted changes.`,
+            : part
+              ? `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): ${jobRuns(part)}, part of the gate, as one job, a check on the commit. The whole gate, \`mise run ci\` (tests and the build), runs only where you work. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's part on your uncommitted changes.`
+              : `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): the gate, \`mise run ci\` (tests and the build)${splitGate(manifest)}, each job a check on the commit. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's own gate on your uncommitted changes.`,
         ]
       : []),
     ...((manifest.siblings ?? []).length > 0
       ? [
           manifest.runner === "none"
-            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
-            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose commit carries no lock, which CI's checkout stops on, or whose pin no remote branch holds or its sibling's CI never ran on, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, and `sh .agents/siblings pin` moves pins by hand.",
+            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it commits and tags, stops unless every sibling is checked out, clean and at its pin."
+            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose commit carries no lock, which CI's checkout stops on, or whose pin no remote branch holds or its sibling's CI never ran on, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, `sh .agents/siblings pin` moves pins by hand, and `sh .agents/siblings at-pins`, which a release runs before it commits and tags, stops unless every sibling is checked out, clean and at its pin.",
         ]
       : []),
     ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
+    ...(mirrored(repo)
+      ? [
+          `- Every push of \`main\` and of a release tag (${manifest.mirror.tags.map((pattern) => `\`${pattern}\``).join(", ")}) also reaches the read-only public mirror, ${mirrorUrl(path.basename(repo))}, which Depot CI pushes (\`.depot/workflows/mirror.yml\`) and nothing else does. Published metadata and links for readers name the mirror; contributors clone, push and review here.`,
+        ]
+      : []),
     ...(gateTasks(repo).deploy
       ? ["- A push of `main` ships it from CI once the gate passes (`.depot/workflows/ship.yml`, which runs `mise run deploy`). Shipping is a person's: never run `mise run deploy`, `depot ci dispatch` or a re-run yourself."]
       : []),
@@ -553,7 +568,7 @@ function toolingBlock(repo, manifest, list) {
     lines.push(
       repo === AI
         ? "Any other agent: the same conventions are plain skills in this repository:"
-        : `Any other agent: the same conventions are plain skills in the \`mountayaapp/ai\` repository (${forgeUrl("ai")}), installed for your user (\`-g\`) rather than into this repository. \`sh .agents/setup\` does it for Codex and Cursor; by hand, from a checkout beside this one:`,
+        : `Any other agent: the same conventions are plain skills in the \`mountaya/ai\` repository (${forgeUrl("ai")}), installed for your user (\`-g\`) rather than into this repository. \`sh .agents/setup\` does it for Codex and Cursor; by hand, from a checkout beside this one:`,
       "",
       "```bash",
       `npx skills add ${repo === AI ? "." : "../ai"} -g ${skills.map((skill) => `--skill ${skill}`).join(" ")}`,
@@ -661,7 +676,7 @@ function contributingBlock(repo, manifest, list) {
     `| Cursor | \`AGENTS.md\`${shared ? ", \`.cursor/mcp.json\`" : ""} |`,
     "| Any other | `AGENTS.md` and `.agents/` |",
     "",
-    "**Getting the code.** Every Mountaya repository lives on Entire. Install the Entire CLI and log in once per machine, clone this repository, and let `.agents/setup` do the rest. It clones what this repository builds against beside it, `mountayaapp/ai` included, installs the git hooks, turns Entire's recording on for every agent, gives your agents the shared conventions, sets Brain up and installs the toolchain. It asks before each step and does only what is missing, so it is also what to run to update; `--check` reports without changing anything.",
+    "**Getting the code.** Every Mountaya repository lives on Entire. Install the Entire CLI and log in once per machine, clone this repository, and let `.agents/setup` do the rest. It clones what this repository builds against beside it, `mountaya/ai` included, installs the git hooks, turns Entire's recording on for every agent, gives your agents the shared conventions, sets Brain up and installs the toolchain. It asks before each step and does only what is missing, so it is also what to run to update; `--check` reports without changing anything.",
     "",
   ];
   const name = path.basename(repo);
@@ -675,20 +690,26 @@ function contributingBlock(repo, manifest, list) {
     "```",
     "",
   );
+  const part = partialCi(manifest);
   if (hooks) {
     const ci = tasks.ci && manifest.runner !== "none";
     const parts = [
       ci
-        ? `**CI runs on Depot.** Every push to Entire runs the gate, \`mise run ci\` (tests and the build), on Depot CI${splitGate(manifest)}, and each job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push.`
+        ? part
+          ? `**CI runs on Depot.** Every push to Entire runs ${jobRuns(part)}, part of the gate, on Depot CI, and its job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push. The whole gate, \`mise run ci\` (tests and the build), runs only where you work: run it before you push.`
+          : `**CI runs on Depot.** Every push to Entire runs the gate, \`mise run ci\` (tests and the build), on Depot CI${splitGate(manifest)}, and each job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push.`
         : "**The gate runs where you work.** No CI runner can build this repository, so run `mise run ci` (tests and the build) before you push.",
       ...((manifest.siblings ?? []).length > 0
         ? [
             manifest.runner === "none"
-              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` stops while any of them has uncommitted or untracked files or a HEAD no remote branch holds, naming each one, then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work); `pre-push` stops a push whose pin no remote branch holds, and `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings."
-              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose commit carries no `siblings.lock`, or whose pin no remote branch holds or its sibling's CI never ran on, and `sh .agents/siblings status` shows where each pin stands. A pin may name an unreleased commit on any branch.",
+              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` stops while any of them has uncommitted or untracked files or a HEAD no remote branch holds, naming each one, then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work); `pre-push` stops a push whose pin no remote branch holds, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it commits and tags, stops unless every sibling is checked out, clean and at its pin."
+              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose commit carries no `siblings.lock`, or whose pin no remote branch holds or its sibling's CI never ran on, and `sh .agents/siblings status` shows where each pin stands. A release runs `sh .agents/siblings at-pins` before it commits and tags, which stops unless every sibling is checked out, clean and at its pin, so the release commit never moves a pin. A pin may name an unreleased commit on any branch.",
           ]
         : []),
       ...(publishesBundles(repo) ? ["Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step."] : []),
+      ...(mirrored(repo)
+        ? [`A push of \`main\` or of a release tag also reaches the read-only public mirror on GitHub, ${mirrorUrl(name)}, from Depot CI: the mirror takes no change of its own, so clone, push and open trails here.`]
+        : []),
       ...(tasks.quick ? ["`pre-commit` runs `mise run ci:quick`: formatting and linting, and `git commit --no-verify` skips it."] : []),
       ...(tasks.deploy ? ["A push of `main` ships it once the gate passes, and a trail merged on entire.com ships the same way."] : []),
       ...((manifest.pushWarnings ?? []).length > 0
@@ -700,7 +721,9 @@ function contributingBlock(repo, manifest, list) {
   lines.push(
     manifest.runner === "none"
       ? "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it. Nothing runs the gate after a push, so run `mise run ci` on what you merge before you merge it."
-      : "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it: CI runs the gate either way.",
+      : part
+        ? "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it. CI runs only part of the gate either way, so run `mise run ci` on what you merge before you merge it."
+        : "**Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it: CI runs the gate either way.",
     "",
   );
   if (Object.keys(manifest.linkedSkills ?? {}).length > 0) {
@@ -719,6 +742,7 @@ function contributingBlock(repo, manifest, list) {
     ...(shared ? [".cursor/mcp.json", ".codex/config.toml"] : []),
     ...(hooks ? [".githooks/"] : []),
     ...(tasks.ci && manifest.runner !== "none" ? [".depot/workflows/ci.yml"] : []),
+    ...(mirrored(repo) ? [".depot/workflows/mirror.yml"] : []),
     ...((manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? [".agents/siblings"] : []),
     ".agents/setup",
   ].map((file) => `\`${file}\``);
@@ -783,8 +807,8 @@ function agentsDirBlock(repo, manifest) {
           ...((manifest.siblings ?? []).length > 0
             ? [
                 manifest.runner === "none"
-                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit stops while any of them has uncommitted work or an unpushed HEAD, then records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), and `status`, `pin` and `check` show, move and check the pins by hand. Rendered. |"
-                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying no lock or a pin CI could never fetch (`verify`), and `status` and `pin` show and move the pins by hand. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
+                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit stops while any of them has uncommitted work or an unpushed HEAD, then records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), `status`, `pin` and `check` show, move and check the pins by hand, and a release runs `at-pins` before it commits and tags, which stops unless every sibling is checked out, clean and at its pin. Rendered. |"
+                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying no lock or a pin CI could never fetch (`verify`), `status` and `pin` show and move the pins by hand, and a release runs `at-pins` before it commits and tags, which stops unless every sibling is checked out, clean and at its pin. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
               ]
             : publishesBundles(repo)
               ? ["| `siblings` | Publishes each pushed commit, in CI, as the bundle the repositories that read this one fetch. Rendered. |"]
@@ -982,7 +1006,9 @@ function preCommitHook(manifest) {
     "# Formatting and linting, on every commit: `mise run ci:quick`. Tests and the build",
     ...(manifest.runner === "none"
       ? ["# are the gate, `mise run ci`, which no CI runner can run here: run it before you push."]
-      : ["# run in CI on every push (.depot/workflows/ci.yml)."]),
+      : partialCi(manifest)
+        ? ["# are the gate, `mise run ci`, of which CI runs only part on every push", "# (.depot/workflows/ci.yml): run the gate before you push."]
+        : ["# run in CI on every push (.depot/workflows/ci.yml)."]),
     ...(siblings
       ? [
           "# Before that check, `sh .agents/siblings sync` stops the commit while any sibling checked out",
@@ -1065,7 +1091,9 @@ function prePushHook(manifest) {
     "#",
     ...(none
       ? ["# Never runs the gate. No CI runner can build this repository, so the gate, `mise run ci`,", "# runs only where you work: run it before you push."]
-      : ["# Never runs the gate: that runs in CI once the push lands (.depot/workflows/ci.yml)."]),
+      : partialCi(manifest)
+        ? ["# Never runs the gate. CI runs part of it once the push lands (.depot/workflows/ci.yml), and the", "# whole gate, `mise run ci`, runs only where you work: run it before you push."]
+        : ["# Never runs the gate: that runs in CI once the push lands (.depot/workflows/ci.yml)."]),
     ...(warnings.length > 0
       ? [
           `# On a push to main it warns about what ships without waiting for a person: ${warnings.map((warning) => warning.paths.join(", ")).join("; ")}.`,
@@ -1162,9 +1190,27 @@ function prePushHook(manifest) {
 const siblingsOnEntire = (manifest) => (manifest.siblings ?? []).filter((name) => !onGithub(name));
 // Whether this repository's CI publishes its bundles: another repository reads it.
 const publishesBundles = (repo) => baseline.siblings.published.includes(path.basename(repo));
+// Whether this repository has a read-only mirror on GitHub, which its mirror.yml pushes to, and its address.
+const mirrored = (repo) => baseline.forge.mirrors.includes(path.basename(repo));
+const mirrorUrl = (name) => `${baseline.forge.githubWeb}/${name}`;
+// A release tag pattern of the manifest's `mirror.tags`: a git refspec glob, whose one `*` matches
+// `/` too, of the characters a tag, a GitHub filter and a single-quoted shell word all take as written.
+const tagPattern = (pattern) =>
+  typeof pattern === "string" &&
+  /^[A-Za-z0-9@._/*-]+$/.test(pattern) &&
+  pattern.split("*").length === 2 &&
+  spawnSync("git", ["check-ref-format", "--refspec-pattern", `refs/tags/${pattern}`]).status === 0;
 // How the docs name a gate the manifest's `ciJobs` splits; nothing where it is one job.
 const splitGate = (manifest) =>
   manifest.ciJobs ? `, split into jobs that run in parallel (${manifest.ciJobs.map((job) => `\`${job.name}\``).join(", ")})` : "";
+// The job CI runs in the gate's place where it runs part of the gate alone: a `ciJobs` of one job
+// that is not `mise run ci`, since one job splits nothing (sdk-swift's `mise run ci:linux`, which
+// leaves what needs Xcode to the gate). Every file that says what CI runs then names that job's
+// command and leaves the whole gate to where you work. Null where CI runs the gate, as one job or
+// as the jobs `ciJobs` splits it into.
+const partialCi = (manifest) => (manifest.ciJobs?.length === 1 && manifest.ciJobs[0].run.trim() !== "mise run ci" ? manifest.ciJobs[0] : null);
+// How the docs name what a job runs: its command, where it is one line Markdown can quote, else the job.
+const jobRuns = (job) => (/[\n`]/.test(job.run.trim()) ? `the \`${job.name}\` job's command` : `\`${job.run.trim()}\``);
 // What a step that reaches the bundles needs: the job's token, and where the bundles are.
 const bundleEnv = () => [
   "        env:",
@@ -1193,7 +1239,7 @@ function runStep(command) {
 // .depot/workflows/ci.yml: the gate on every push. A repository that ships has its own
 // ship.yml, which calls this one first, so this one has no push trigger there. Without
 // `ciJobs` the gate is one job, `gate`, running `mise run ci`; with it, one job per entry,
-// all in parallel.
+// all in parallel, and a lone entry that is not `mise run ci` runs part of the gate alone.
 function ciWorkflow(repo, manifest, tasks) {
   const siblings = manifest.siblings ?? [];
   const entire = siblingsOnEntire(manifest);
@@ -1233,19 +1279,26 @@ function ciWorkflow(repo, manifest, tasks) {
       ...(secretEnv.length > 0 ? ["        env:", ...secretEnv] : []),
     ];
   };
+  const part = partialCi(manifest);
   return [
     `# ${GENERATED}`,
     "#",
-    ...(split
+    ...(part
       ? [
-          `# The gate on Depot CI, as ${jobs.length === 1 ? "one job, a check" : `${jobs.length} jobs that run in parallel, each a check`} on the commit in Entire.`,
-          `# ${jobs.length === 1 ? "It runs" : "Together they run"} what \`mise run ci\` (tests and the build) runs locally. Pre-commit runs`,
+          `# Part of the gate on Depot CI, as one job, a check on the commit in Entire: ${jobRuns(part)}.`,
+          "# The whole gate, `mise run ci` (tests and the build), runs only where you work. Pre-commit runs",
           "# `mise run ci:quick` where the commit is made.",
         ]
-      : [
-          "# The gate, `mise run ci` (tests and the build), on Depot CI. Each job's result shows as a",
-          "# check on the commit in Entire. Pre-commit runs `mise run ci:quick` where the commit is made.",
-        ]),
+      : split
+        ? [
+            `# The gate on Depot CI, as ${jobs.length === 1 ? "one job, a check" : `${jobs.length} jobs that run in parallel, each a check`} on the commit in Entire.`,
+            `# ${jobs.length === 1 ? "It runs" : "Together they run"} what \`mise run ci\` (tests and the build) runs locally. Pre-commit runs`,
+            "# `mise run ci:quick` where the commit is made.",
+          ]
+        : [
+            "# The gate, `mise run ci` (tests and the build), on Depot CI. Each job's result shows as a",
+            "# check on the commit in Entire. Pre-commit runs `mise run ci:quick` where the commit is made.",
+          ]),
     ...(tasks.deploy ? ["# .depot/workflows/ship.yml calls this before it ships, so it has no push trigger of its own."] : []),
     ...(publishes
       ? [
@@ -1267,6 +1320,120 @@ function ciWorkflow(repo, manifest, tasks) {
   ].join("\n");
 }
 
+// .depot/workflows/mirror.yml: the read-only public mirror on GitHub of a repository the baseline's
+// `forge.mirrors` names. Entire pushes to no mirror and GitHub pulls from nowhere, so Depot CI pushes:
+// on every push of main and of a release tag, Entire's main and every release tag, whichever push
+// started the run, so a run its concurrency group drops while it waits loses nothing. It never forces
+// and never deletes, so a mirror that diverged fails the run for a person to look at. The mirror's
+// address is a Depot variable: what is pushed over SSH is never named in a committed file.
+function mirrorWorkflow(repo, manifest) {
+  const name = path.basename(repo);
+  const { tags } = manifest.mirror;
+  const shown = tags.join(", ");
+  // A git refspec's `*` matches `/` too, and a GitHub filter's `**` does: the run starts for every
+  // tag it pushes.
+  const filters = tags.map((pattern) => JSON.stringify(pattern.replace("*", "**"))).join(", ");
+  const refspecs = tags.map((pattern) => `'refs/tags/${pattern}:refs/tags/${pattern}'`).join(" ");
+  // Depot names a repository on Entire by its project and name when it scopes a secret or a variable.
+  const scoped = `${path.basename(baseline.forge.web)}/${name}`;
+  const script = [
+    "set -euo pipefail",
+    "# problem <what> [<next step>...]: what is wrong, and each thing to do about it.",
+    "problem() {",
+    "  printf '✗ %s\\n' \"$1\" >&2",
+    "  shift",
+    "  for step in \"$@\"; do printf '  %s\\n' \"$step\" >&2; done",
+    "}",
+    "missing=no",
+    'if [ -z "${MIRROR_URL:-}" ]; then',
+    `  problem "MIRROR_URL is not set: the Depot CI variable holding the mirror's SSH address." "depot ci vars add MIRROR_URL --repo ${scoped} --value '<the SSH address of ${mirrorUrl(name)}>'"`,
+    "  missing=yes",
+    "fi",
+    'if [ -z "${MIRROR_DEPLOY_KEY:-}" ]; then',
+    `  problem "MIRROR_DEPLOY_KEY is not set: the Depot CI secret holding the private half of the mirror's deploy key, which may write." "depot ci secrets add MIRROR_DEPLOY_KEY --repo ${scoped} < <the private key's file>"`,
+    "  missing=yes",
+    "fi",
+    'if [ "$missing" = yes ]; then',
+    '  echo "Then re-run this run: it pushes whatever the mirror still lacks." >&2',
+    "  exit 1",
+    "fi",
+    "main=$(git rev-parse -q --verify refs/remotes/origin/main) || {",
+    "  problem \"This checkout has no origin/main, so Entire's main is not known here.\" \"Re-run this run: its checkout fetches every branch.\"",
+    "  exit 1",
+    "}",
+    'ssh_dir=$(mktemp -d)',
+    "trap 'rm -rf \"$ssh_dir\"' EXIT",
+    "printf '%s\\n' \"$MIRROR_DEPLOY_KEY\" >\"$ssh_dir/key\"",
+    'chmod 600 "$ssh_dir/key"',
+    "# GitHub's host keys, as its API publishes them over HTTPS, so no first connection is trusted blindly.",
+    "curl --fail --silent --show-error https://api.github.com/meta |",
+    "  python3 -c 'import json, sys; [print(\"github.com\", key) for key in json.load(sys.stdin)[\"ssh_keys\"]]' >\"$ssh_dir/known_hosts\" || {",
+    "  problem \"GitHub's host keys could not be read from https://api.github.com/meta.\" \"Re-run this run.\"",
+    "  exit 1",
+    "}",
+    'export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"',
+    "failed=no",
+    "# Never forced: a mirror whose main holds a commit Entire's main does not stops here.",
+    'if git push "$MIRROR_URL" "$main:refs/heads/main"; then',
+    "  echo \"The mirror's main is at $main, where Entire's main is.\"",
+    "else",
+    "  problem \"The mirror refused main at $main. Where git says rejected above, the mirror's main holds commits Entire's main does not: it diverged, and this workflow never forces it.\" \\",
+    "    \"Compare the two before anything is overwritten: nothing but this workflow pushes to the mirror.\"",
+    "  failed=yes",
+    "fi",
+    "# Every release tag, never moved and never deleted: a tag the mirror holds at another commit stops here.",
+    `if git push "$MIRROR_URL" ${refspecs}; then`,
+    `  echo "The mirror holds every release tag (${shown})."`,
+    "else",
+    "  problem \"The mirror refused a release tag. Where git says rejected above, the mirror holds that tag at another commit than Entire does, and this workflow never moves a tag there.\" \\",
+    '    "A published tag stays where it is: release a new version instead of moving one."',
+    "  failed=yes",
+    "fi",
+    '[ "$failed" = no ]',
+  ];
+  return [
+    `# ${GENERATED}`,
+    "#",
+    "# The read-only public mirror of this repository on GitHub, kept by Depot CI:",
+    `# ${mirrorUrl(name)}. On every push of main and of a release tag (${shown}), it pushes`,
+    "# Entire's main to the mirror's main, never forced, and every release tag, never moved or deleted.",
+    "# Whichever push starts it, it pushes everything, so a run dropped while it waits behind another",
+    "# loses nothing. Nothing else pushes to the mirror, and a mirror that diverged fails the run rather",
+    "# than being overwritten.",
+    "#",
+    "# Depot secrets and variables it reads, each limited to this repository:",
+    "#   secrets    MIRROR_DEPLOY_KEY, the private half of the mirror's deploy key, which may write",
+    "#   variables  MIRROR_URL, the mirror's SSH address",
+    "name: mirror",
+    "on:",
+    "  push:",
+    '    branches: ["main"]',
+    `    tags: [${filters}]`,
+    "# One run at a time, and none cancelled once it runs: each pushes main and every release tag as",
+    "# Entire holds them when it starts.",
+    "concurrency:",
+    `  group: mirror-${name}`,
+    "  cancel-in-progress: false",
+    "permissions:",
+    "  contents: read",
+    "jobs:",
+    "  mirror:",
+    "    runs-on: depot-ubuntu-24.04",
+    "    timeout-minutes: 10",
+    "    steps:",
+    "      - uses: actions/checkout@v4",
+    "        with:",
+    "          # Every branch and tag, so Entire's main and every release tag are here whichever push this is.",
+    "          fetch-depth: 0",
+    "      - name: Entire's main and every release tag, to the mirror",
+    "        env:",
+    "          MIRROR_DEPLOY_KEY: ${{ secrets.MIRROR_DEPLOY_KEY }}",
+    "          MIRROR_URL: ${{ vars.MIRROR_URL }}",
+    ...runStep(script.join("\n")),
+    "",
+  ].join("\n");
+}
+
 // .agents/siblings: pins the siblings a gate reads and fetches them in CI, and publishes
 // this repository's bundles where another repository reads it. pre-commit keeps the pins on
 // the sibling commits a commit was tested against (`sync`), and pre-push stops a push carrying
@@ -1284,7 +1451,7 @@ function siblingsScript(repo, manifest) {
   const publishes = publishesBundles(repo);
   const variable = baseline.siblings.registryVariable;
   const usage = [
-    ...(reads ? ["pin [<repository>...]", "check", "status", "sync", "verify [<commit>...]"] : []),
+    ...(reads ? ["pin [<repository>...]", "check", "status", "sync", "verify [<commit>...]", "at-pins"] : []),
     ...(fetches ? ["checkout"] : []),
     ...(publishes ? ["publish"] : []),
   ].join(" | ");
@@ -1312,6 +1479,7 @@ function siblingsScript(repo, manifest) {
           `#   sh .agents/siblings status                  each pin beside its sibling's HEAD, work and push${looksUp ? ", and its CI run" : ""}`,
           "#   sh .agents/siblings sync                    pre-commit: pin each sibling whose HEAD moved forward, and stage siblings.lock",
           "#   sh .agents/siblings verify [<commit>...]    pre-push: stop where CI could never fetch a pin those commits carry",
+          "#   sh .agents/siblings at-pins                 before a release: stop unless each sibling is checked out, clean, at its pin",
           "#   sh .agents/siblings checkout                in CI: fetch each sibling beside this one, at its pin",
         ]
       : reads
@@ -1325,6 +1493,7 @@ function siblingsScript(repo, manifest) {
             "#   sh .agents/siblings status                  each pin beside its sibling's HEAD, work and push",
             "#   sh .agents/siblings sync                    pre-commit: pin each sibling whose HEAD moved forward, and stage siblings.lock",
             "#   sh .agents/siblings verify [<commit>...]    pre-push: stop where a pin those commits carry is on no remote branch",
+            "#   sh .agents/siblings at-pins                 before a release: stop unless each sibling is checked out, clean, at its pin",
           ]
         : ["# The bundles of this repository, which the repositories that read it fetch in CI.", "#"]),
     ...(publishes ? ["#   sh .agents/siblings publish                 in CI: publish this commit for the repositories that read this one"] : []),
@@ -1364,6 +1533,11 @@ function siblingsScript(repo, manifest) {
               ]
             : ["# tree's, with no commit named), and stops where no remote branch holds a pin."]),
           ...(fetches ? ["# It also stops a pushed commit that carries no siblings.lock, on which CI's checkout stops."] : []),
+          "#",
+          "# at-pins runs before a release commits and tags. It stops unless every sibling is checked out",
+          "# beside this one, has no uncommitted or untracked files and has its HEAD at its pin, naming each",
+          "# one that does not, so the release commit's pre-commit leaves siblings.lock as it is. It reads",
+          "# only this machine: no remote, no depot.",
           ...(fetches || publishes ? ["#"] : []),
         ]
       : []),
@@ -1426,7 +1600,9 @@ function siblingsScript(repo, manifest) {
           "}",
           'there() { [ -e "../$1/.git" ]; }',
           "head_of() { sib \"$1\" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null; }",
-          'dirty() { [ -n "$(sib "$1" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null)" ]; }',
+          "# changes <name>: the uncommitted and untracked paths of ../<name>, as git status lists them.",
+          'changes() { sib "$1" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null; }',
+          'dirty() { [ -n "$(changes "$1")" ]; }',
           'has() { sib "$1" cat-file -e "$2^{commit}" 2>/dev/null; }',
           "# held <name> <commit>: a remote branch of ../<name> that holds <commit>, origin/main where it does.",
           "held() {",
@@ -1553,15 +1729,20 @@ function siblingsScript(repo, manifest) {
           "  fi",
           "}",
           "",
+          "# listed <paths>: the first ten of <paths>, indented beneath a problem, and how many more there are.",
+          "listed() {",
+          "  listed_n=$(printf '%s\\n' \"$1\" | wc -l | tr -d ' ')",
+          "  printf '%s\\n' \"$1\" | sed -n '1,10s/^/    /p' >&2",
+          '  [ "$listed_n" -le 10 ] || echo "    ... and $((listed_n - 10)) more" >&2',
+          "}",
+          "",
           "# settled <name> <commit> <then>: whether ../<name> is clean and a remote branch holds <commit>.",
           "# Says what stands in the way, the first uncommitted paths and what to do, then what; exits nothing.",
           "settled() {",
           "  settled_ok=yes",
-          '  if settled_paths=$(sib "$1" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null) && [ -n "$settled_paths" ]; then',
+          '  if settled_paths=$(changes "$1") && [ -n "$settled_paths" ]; then',
           `    problem "../$1 has uncommitted or untracked files, which ${unreachable}:"`,
-          "    settled_n=$(printf '%s\\n' \"$settled_paths\" | wc -l | tr -d ' ')",
-          "    printf '%s\\n' \"$settled_paths\" | sed -n '1,10s/^/    /p' >&2",
-          '    [ "$settled_n" -le 10 ] || echo "    ... and $((settled_n - 10)) more" >&2',
+          '    listed "$settled_paths"',
           '    echo "  Commit them on a branch and push it, then $3." >&2',
           "    settled_ok=no",
           "  fi",
@@ -1784,6 +1965,55 @@ function siblingsScript(repo, manifest) {
             "    esac",
           ] : []),
           "  done",
+          "}",
+          "",
+          "# at_pins: before a release commits and tags, each sibling is checked out, has no uncommitted or",
+          "# untracked files and has its HEAD at its pin, so the release commit's pre-commit leaves siblings.lock",
+          "# as it is. Names every sibling that is not, and what to do, then exits 1. Reads only this machine.",
+          "at_pins() {",
+          `  [ -f "$lock" ] || die "${missingLock}" "sh .agents/siblings pin, then commit $lock."`,
+          "  at_text=$(lock_text)",
+          '  well_formed "$at_text" "$lock"',
+          '  at_off=""',
+          "  for at_name in $siblings; do",
+          '    at_pin=$(pin_of "$at_text" "$at_name")',
+          '    if [ -z "$at_pin" ]; then',
+          '      problem "$lock pins no commit for $at_name." "sh .agents/siblings pin $at_name, then commit $lock."',
+          '      at_off="$at_off $at_name"',
+          "      continue",
+          "    fi",
+          '    if ! there "$at_name"; then',
+          '      problem "../$at_name is not checked out, so whether it is at its pin $(short "$at_pin") is not known." "sh .agents/setup, then bring it to its pin: git -C ../$at_name switch --detach $at_pin"',
+          '      at_off="$at_off $at_name"',
+          "      continue",
+          "    fi",
+          '    at_head=$(head_of "$at_name") || at_head=""',
+          '    if [ "$at_head" != "$at_pin" ]; then',
+          '      at_bring="Bring it to its pin: git -C ../$at_name switch --detach $at_pin"',
+          '      at_move="Or pin it where it is, in a commit of its own: sh .agents/siblings pin $at_name && git add $lock && git commit"',
+          '      if [ -z "$at_head" ]; then',
+          '        problem "../$at_name has no commit, and its pin is $(short "$at_pin")." "$at_bring"',
+          "      else",
+          '        compare "$at_name" "$at_pin" "$at_head"',
+          "        case $rel in",
+          '          ahead) problem "../$at_name is at $(short "$at_head"), $(count "$rel_n") ahead of its pin $(short "$at_pin")." "$at_bring" "$at_move" ;;',
+          '          behind) problem "../$at_name is at $(short "$at_head"), $(count "$rel_n") behind its pin $(short "$at_pin")." "$at_bring" "$at_move" ;;',
+          '          diverged) problem "../$at_name is at $(short "$at_head"), which diverged from its pin $(short "$at_pin") ($(count "$rel_n") only here, $(count "$rel_back") only at the pin)." "$at_bring" "$at_move" ;;',
+          '          *) problem "../$at_name is at $(short "$at_head"), and does not have its pin $(short "$at_pin")." "git -C ../$at_name fetch, then bring it to its pin: git -C ../$at_name switch --detach $at_pin" ;;',
+          "        esac",
+          "      fi",
+          '      at_off="$at_off $at_name"',
+          "    fi",
+          '    if at_paths=$(changes "$at_name") && [ -n "$at_paths" ]; then',
+          '      problem "../$at_name has uncommitted or untracked files, so it is not what $lock pins:"',
+          '      listed "$at_paths"',
+          '      echo "  Commit them on a branch and push it, then pin it in a commit of its own: sh .agents/siblings pin $at_name" >&2',
+          '      echo "  Or set them aside, where they are not meant to ship: git -C ../$at_name stash --include-untracked" >&2',
+          '      case " $at_off " in *" $at_name "*) ;; *) at_off="$at_off $at_name" ;; esac',
+          "    fi",
+          "  done",
+          '  [ -z "$at_off" ] || exit 1',
+          '  echo "Every sibling is checked out clean at its pin."',
           "}",
           "",
           "# verify [<commit>...]: before a push, siblings.lock as each pushed commit holds it, or as the",
@@ -2040,7 +2270,7 @@ function siblingsScript(repo, manifest) {
         ]
       : []),
     'case "${1:-}" in',
-    ...(reads ? ['  pin) shift; pin "$@" ;;', "  check) check ;;", "  status) status ;;", "  sync) sync_lock ;;", '  verify) shift; verify "$@" ;;'] : []),
+    ...(reads ? ['  pin) shift; pin "$@" ;;', "  check) check ;;", "  status) status ;;", "  sync) sync_lock ;;", '  verify) shift; verify "$@" ;;', "  at-pins) at_pins ;;"] : []),
     ...(fetches ? ["  checkout) checkout ;;"] : []),
     ...(publishes ? ["  publish) publish ;;"] : []),
     "  -h | --help) sed -n '2,/^set -eu$/p' \"$0\" | sed -n 's/^# \\{0,1\\}//p' ;;",
@@ -2204,7 +2434,9 @@ function installHook(hooks, manifest) {
     "# What an earlier version installed: a post-push run from reference-transaction, and the",
     manifest.runner === "none"
       ? "# stamps and log it kept. Nothing runs the gate after a push any more, so they go."
-      : "# stamps and log it kept. The gate runs in CI now, so they go.",
+      : partialCi(manifest)
+        ? "# stamps and log it kept. No hook runs the gate after a push any more, so they go."
+        : "# stamps and log it kept. The gate runs in CI now, so they go.",
     "# shellcheck disable=SC2043 # one hook today, and the list is where the next one goes",
     `for old in ${STALE_HOOKS.join(" ")}; do`,
     '  if ours "$hooks/$old"; then rm -f "$hooks/$old" && printf \'removed %s\\n\' "$hooks/$old"; fi',
@@ -2272,6 +2504,8 @@ function githooks(repo, manifest) {
   files[".githooks/install"] = hooks.length > 0 ? installHook(hooks, manifest) : null;
   // The gate runs in CI, except where the manifest says no runner can build this repository.
   files[".depot/workflows/ci.yml"] = tasks.ci && manifest.runner !== "none" ? ciWorkflow(repo, manifest, tasks) : null;
+  // The read-only GitHub mirror, in a repository the baseline mirrors and in no other.
+  files[".depot/workflows/mirror.yml"] = mirrored(repo) ? mirrorWorkflow(repo, manifest) : null;
   files[".agents/siblings"] = (manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? siblingsScript(repo, manifest) : null;
   // A sibling on Entire reaches CI only as the bundle its own CI publishes.
   for (const name of siblingsOnEntire(manifest).filter((sibling) => !baseline.siblings.published.includes(sibling))) {
@@ -2279,7 +2513,7 @@ function githooks(repo, manifest) {
   }
   for (const [relative, content] of Object.entries(files)) {
     if (content) emit(repo, relative, content);
-    else if (exists(path.join(repo, relative)) && fs.readFileSync(path.join(repo, relative), "utf8").includes(GENERATED)) remove(repo, relative);
+    else if (exists(path.join(repo, relative)) && isGenerated(fs.readFileSync(path.join(repo, relative), "utf8"))) remove(repo, relative);
   }
   removeEmptyDir(repo, ".depot/workflows");
   removeEmptyDir(repo, ".depot");
@@ -2399,7 +2633,7 @@ function setupStub(repo) {
       ? []
       : [
           "if [ ! -f ../ai/scripts/setup.mjs ]; then",
-          '  if ask "Clone mountayaapp/ai, the shared conventions and this setup, beside this repository as ../ai?"; then',
+          '  if ask "Clone mountaya/ai, the shared conventions and this setup, beside this repository as ../ai?"; then',
           `    ${cloneCommand("ai")} ../ai`,
           "  else",
           `    missing "../ai is not checked out." ${sq(`${cloneCommand("ai")} ../ai`)}`,
@@ -2493,6 +2727,23 @@ function checkSetupKeys(repo, manifest) {
   if ((manifest.installEnv !== undefined) !== (typeof manifest.installEnvFile === "string")) {
     throw new Error("manifest installEnv and installEnvFile go together: the names, and the gitignored file that holds their values");
   }
+  // The release tags .depot/workflows/mirror.yml pushes to the GitHub mirror, in a repository the
+  // baseline's `forge.mirrors` names, and in no other: nothing else has a mirror to push to.
+  const repoName = path.basename(repo);
+  if (manifest.mirror === undefined) {
+    if (mirrored(repo)) {
+      throw new Error(`manifest mirror is missing, and ${repoName} is mirrored to GitHub (ai/workspace/baseline.json \`forge.mirrors\`): name the release tags its mirror receives, as in "mirror": { "tags": ["v*"] }`);
+    }
+  } else {
+    if (!mirrored(repo)) throw new Error(`manifest mirror is set, and ${repoName} is not mirrored to GitHub: drop it, or add ${repoName} to \`forge.mirrors\` in ai/workspace/baseline.json`);
+    const { mirror } = manifest;
+    if (!mirror || typeof mirror !== "object" || Array.isArray(mirror)) throw new Error('manifest mirror must be an object naming the release tags its mirror receives, as in { "tags": ["v*"] }');
+    const unknown = Object.keys(mirror).find((key) => key !== "tags");
+    if (unknown !== undefined) throw new Error(`manifest mirror has an unknown key "${unknown}": it takes tags alone`);
+    if (!(Array.isArray(mirror.tags) && mirror.tags.length > 0 && mirror.tags.every(tagPattern))) {
+      throw new Error("manifest mirror.tags must be a non-empty list of release tag patterns, each a git refspec glob with one `*`, which matches `/` too, such as v* or @mountaya/*");
+    }
+  }
   for (const key of ["devSiblings", "deployEnv", "deployEnvFile", "deployEnvForbiddenPrefixes", "deployTools"]) {
     if (manifest[key] !== undefined) throw new Error(`manifest ${key} is gone: CI builds from the commits siblings.lock pins, and holds what a deploy needs as Depot secrets and variables`);
   }
@@ -2574,8 +2825,8 @@ function checkToolchain(repo, manifest) {
 
 // A repository that moved to Entire answers nothing on GitHub, so a link or a
 // clone line naming its GitHub address is dead. Only addresses are matched: a Go
-// import path names a module, not a place to fetch it from.
-const GITHUB_ADDRESS = /(?:https?:\/\/github\.com\/|git@github\.com:)mountayaapp\/([\w.-]+)/g;
+// import path names a module, not a place to fetch it from. An address under the
+// organisation's former name is flagged wherever it points, with the one that replaced it.
 const FORGE_SKIP = new Set([".git", "node_modules", ".entire", ".codegraph", "worktrees", "dist", "build", "coverage", ".turbo"]);
 
 function trackedFiles(repo) {
@@ -2610,10 +2861,19 @@ function checkForge(repo) {
       .toString("utf8")
       .split("\n")
       .forEach((line, index) => {
-        for (const [address, raw] of line.matchAll(GITHUB_ADDRESS)) {
+        for (const [match, organisation, raw] of line.matchAll(githubAddresses())) {
           const name = raw.replace(/\.git$/, "").replace(/\.$/, "");
-          if (baseline.forge.github.includes(name)) continue;
-          problem(repo, `${path.normalize(relative)}:${index + 1} names ${address}: the repository lives at ${forgeUrl(name)} (clone it with \`${cloneCommand(name)}\`)`);
+          // Without the full stop of a sentence that ends on it.
+          const address = match.replace(/\.$/, "");
+          const at = `${path.normalize(relative)}:${index + 1}`;
+          // A mirror is installed from GitHub by its web address; only mirror.yml pushes to it.
+          if (baseline.forge.github.includes(name) || (baseline.forge.mirrors.includes(name) && address.startsWith("https://"))) {
+            if (organisation === GITHUB_FORMER_ORG) {
+              problem(repo, `${at} names ${address}, under the GitHub organisation's former name, which GitHub redirects only until another account takes it: name ${address.replace(`${GITHUB_FORMER_ORG}/`, `${GITHUB_ORG}/`)}`);
+            }
+            continue;
+          }
+          problem(repo, `${at} names ${address}: the repository lives at ${forgeUrl(name)} (clone it with \`${cloneCommand(name)}\`)`);
         }
       });
   }

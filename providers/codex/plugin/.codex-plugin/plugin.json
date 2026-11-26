@@ -1,7 +1,7 @@
 {
   "name": "mountaya",
-  "version": "1.4.0",
-  "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
+  "version": "1.5.0",
+  "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio in TypeScript, SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
   "author": {
     "name": "Mountaya",
     "url": "https://www.mountaya.com"
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "Mountaya",
     "shortDescription": "Outdoor routing, terrain and maps for your product",
-    "longDescription": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
+    "longDescription": "Build with Mountaya: skills for Map Publishing, Embedded Studio in TypeScript, SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
     "category": "Developer Tools",
     "websiteURL": "https://www.mountaya.com"
   }

@@ -1,6 +1,6 @@
 # Requests and answers on the Map Studio API
 
-Read this before writing through the Map Studio API, before sending a write again, and before paging a listing. These rules hold on every operation, so no operation repeats them. They are a snapshot of contract `v0.7.0` taken 2026-10, set out in the contract's introduction under "Requests and answers" and "Pagination" at https://entire.com/et/mountaya/schemas, and per operation at https://docs.mountaya.com/en/api-reference/map-studio/.
+Read this before writing through the Map Studio API, before sending a write again, and before paging a listing. These rules hold on every operation, so no operation repeats them. They are a snapshot of contract `v0.7.0` taken 2026-10, set out in the contract's introduction under "Requests and answers" and "Pagination" at https://entire.com/et/mountaya/schemas, and per operation at https://docs.mountaya.com/en/apis/map-studio/reference/.
 
 ## Contents
 
@@ -80,7 +80,7 @@ Every listing of what an organization or its members create pages by cursor. A c
 - The methods are `GET`, `POST`, `PATCH` and `DELETE`, and `HEAD` on every path that takes `GET`. There is no `PUT`: a change is a `PATCH`, a merge where `null` clears a stored value.
 - A state a resource is in is a resource of its own, such as `.../publication` and `.../share-link`: `POST` sets it or returns it as it stands, `GET` reads it, `DELETE` removes it. An action is a `POST` to a verb under the resource it acts on, such as `.../split`, `.../convert` or `.../rotate`.
 - A `DELETE` takes no body and removes one item.
-- Request bodies are closed: a field an object does not declare is a `400` naming it, never silently dropped.
+- Request bodies are closed: a field an object does not declare is a `400` naming it, never silently dropped. A field's name is matched exactly, so `Name` is not `name`. A body that names a field twice, or holds text that is not valid UTF-8 (a lone surrogate escape included, which a JavaScript, Dart or Kotlin string can carry), is a `400` too: send each field once, with well-formed text.
 - A path written other than in its canonical form, with a trailing slash or an empty or dot segment, is a `308` to the canonical path for `GET` and `HEAD`, query string kept, and a `404` for any other method, so a write is never redirected. A method the path does not take is a `405` whose `Allow` header names the ones it does.
 - Each operation runs under a time budget, `x-timeout-ms`: 30 seconds, and 55 on `postItineraryPreview` and `postItineraryImport`. Past it the answer is a `504`. Wait a little longer than the budget before giving up on your side.
 - `Accept-Language` selects the language of every error `message` and of the names a read localizes. It never changes a shape, an identifier or a code.

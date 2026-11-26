@@ -49,7 +49,7 @@ claude mcp add mountaya \
 
 ## Tools
 
-Each tool takes the arguments of the Data API query it proxies and returns what that query returns. **This skill does not restate them.** Before calling a tool, read its argument bounds, defaults and reading rules in the `mountaya-data-api` skill, `references/operations.md`. If that skill is not installed, use the tool's own description and https://docs.mountaya.com/en/data-api/.
+Each tool takes the arguments of the Data API query it proxies and returns what that query returns. **This skill does not restate them.** Before calling a tool, read its argument bounds, defaults and reading rules in the `mountaya-data-api` skill, `references/operations.md`. If that skill is not installed, use the tool's own description and https://docs.mountaya.com/en/apis/data/.
 
 | Group | Tools |
 | --- | --- |
@@ -106,7 +106,7 @@ These rules protect the user's organization: its quota, its bill and its data. T
 
 ## Live documentation
 
-- The Data API the tools proxy: https://docs.mountaya.com/en/data-api/
+- The Data API the tools proxy: https://docs.mountaya.com/en/apis/data/
 - MCP Server: https://docs.mountaya.com/en/tools/mcp/
 - OAuth for connectors: https://docs.mountaya.com/en/tools/mcp/#oauth
 - Agent Skills: https://docs.mountaya.com/en/tools/skills/

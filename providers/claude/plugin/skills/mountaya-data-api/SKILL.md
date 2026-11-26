@@ -27,6 +27,7 @@ Routing, places, saved itineraries and terrain as data, over GraphQL. Fourteen q
 - **Errors arrive under `200 OK`.** Once a query runs, a bad argument is reported in `errors` with the status left at 200. Inspect `errors` on every response.
 - **At most four root fields per operation.** Each operation is held to a complexity ceiling, and a larger batch is refused whole. Split it across requests.
 - **TypeScript.** `@mountaya/client` exposes each query as one typed method (`mountaya.data.directions(...)`) and writes the GraphQL for you. Prefer it in TypeScript code: see the `mountaya-sdk-typescript` skill.
+- **Swift, Kotlin and Dart.** The native SDKs, each published at `0.1.0`, do the same: `MountayaClient` in Swift (`client.data.directions(input:)`), `mountaya-client` in Kotlin (`client.data.directions(...)`) and `mountaya_client` in Dart (`client.data.directions(input: ...)`). Prefer them in that code: see the `mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills.
 
 ## Which query answers which need
 
@@ -100,11 +101,11 @@ These rules protect the user's organization: its quota, its bill and its data. T
 
 ## Live documentation
 
-- Overview and quickstart: https://docs.mountaya.com/en/data-api/ and https://docs.mountaya.com/en/data-api/quickstart/
-- Routing: https://docs.mountaya.com/en/data-api/routing/
-- Places and search: https://docs.mountaya.com/en/data-api/places/
-- Saved itineraries and exports: https://docs.mountaya.com/en/data-api/itineraries/
-- Analysis: https://docs.mountaya.com/en/data-api/analysis/
-- Terrain: https://docs.mountaya.com/en/data-api/terrain/
-- Schema explorer: https://docs.mountaya.com/en/api-reference/data/
+- Overview and quickstart: https://docs.mountaya.com/en/apis/data/ and https://docs.mountaya.com/en/quickstart/
+- Routing: https://docs.mountaya.com/en/apis/data/routing/
+- Places and search: https://docs.mountaya.com/en/apis/data/places/
+- Saved itineraries and exports: https://docs.mountaya.com/en/apis/data/itineraries/
+- Analysis: https://docs.mountaya.com/en/apis/data/analysis/
+- Terrain: https://docs.mountaya.com/en/apis/data/terrain/
+- Schema explorer: https://docs.mountaya.com/en/apis/data/explorer/
 - The schema source: https://entire.com/et/mountaya/schemas (`graphql/data/`)

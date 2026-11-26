@@ -1,7 +1,7 @@
 {
   "name": "mountaya",
   "displayName": "Mountaya",
-  "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
+  "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio in TypeScript, SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
   "shortDescription": "Outdoor routing, terrain and maps for your product",
   "author": {
     "name": "Mountaya",
@@ -21,27 +21,27 @@
   "products": [
     {
       "name": "Map Publishing",
-      "skill": "mountaya-map-publishing"
+      "skills": ["mountaya-map-publishing"]
     },
     {
       "name": "Embedded Studio",
-      "skill": "mountaya-sdk-typescript"
+      "skills": ["mountaya-sdk-typescript"]
     },
     {
       "name": "SDKs & Elements",
-      "skill": "mountaya-sdk-typescript"
+      "skills": ["mountaya-sdk-typescript", "mountaya-sdk-swift", "mountaya-sdk-kotlin", "mountaya-sdk-dart"]
     },
     {
       "name": "Data API",
-      "skill": "mountaya-data-api"
+      "skills": ["mountaya-data-api"]
     },
     {
       "name": "MCP Server",
-      "skill": "mountaya-mcp"
+      "skills": ["mountaya-mcp"]
     },
     {
       "name": "Tile API",
-      "skill": "mountaya-tile-api"
+      "skills": ["mountaya-tile-api"]
     }
   ]
 }

@@ -1,0 +1,14 @@
+{
+  "name": "@mountaya/ai",
+  "private": true,
+  "description": "Everything public that helps an AI agent build with Mountaya. The one dependency is the YAML parser scripts/validate.mjs reads each skill's frontmatter with, as the skills CLI and every agent read it.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0",
+    "npm": ">=10"
+  },
+  "packageManager": "npm@11.21.0",
+  "devDependencies": {
+    "js-yaml": "5.5.0"
+  }
+}

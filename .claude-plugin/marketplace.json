@@ -8,14 +8,14 @@
   },
   "metadata": {
     "description": "Mountaya's product plugin and the engineering conventions its repositories share",
-    "version": "1.4.0"
+    "version": "1.5.0"
   },
   "plugins": [
     {
       "name": "mountaya",
       "source": "./providers/claude/plugin",
-      "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
-      "version": "1.4.0",
+      "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio in TypeScript, SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "mountaya",
@@ -30,7 +30,7 @@
       "name": "mountaya-core",
       "source": "./plugins/mountaya-core",
       "description": "Tool-usage policy every Mountaya repository shares: Entire Graph first for code structure, context-mode for large output, a session banner, and the guard that keeps git and Entire's account commands the person's.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "entire",
@@ -44,12 +44,12 @@
       "name": "mountaya-dart",
       "source": "./plugins/mountaya-dart",
       "description": "Dart conventions shared across Mountaya's Dart repositories: Effective Dart as Mountaya applies it, sound null safety, no logging, generated types over raw String, and the artifact-free build verb.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "dart",
         "pub",
-        "melos",
+        "workspace",
         "conventions",
         "null-safety"
       ]
@@ -58,7 +58,7 @@
       "name": "mountaya-flutter",
       "source": "./plugins/mountaya-flutter",
       "description": "Flutter conventions shared across Mountaya's Flutter repositories: composition over inheritance, no business logic in a State, const constructors, and keeping rules out of the widget tree.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "flutter",
@@ -71,7 +71,7 @@
       "name": "mountaya-kotlin",
       "source": "./plugins/mountaya-kotlin",
       "description": "Kotlin conventions shared across Mountaya's Kotlin repositories: the official style guide, explicit API mode, coroutine and Flow discipline, no double-bang, and generated types over raw String.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "kotlin",
@@ -85,7 +85,7 @@
       "name": "mountaya-swift",
       "source": "./plugins/mountaya-swift",
       "description": "Swift conventions shared across Mountaya's Swift repositories: the API Design Guidelines as Mountaya applies them, Sendable and actor discipline, no force-unwrap, and generated types over raw String.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "swift",
@@ -99,7 +99,7 @@
       "name": "mountaya-typescript",
       "source": "./plugins/mountaya-typescript",
       "description": "TypeScript conventions shared across Mountaya's TypeScript repositories: the Google TypeScript style guide as Mountaya applies it, and helix.ts library discipline.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "category": "development",
       "keywords": [
         "typescript",

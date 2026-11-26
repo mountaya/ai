@@ -3,8 +3,9 @@
 Everything public that helps an AI agent build with [Mountaya](https://www.mountaya.com), or
 contribute to a Mountaya repository:
 
-- **Agent skills** for the Mountaya products: Map Publishing, Embedded Studio and SDKs & Elements
-  in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks.
+- **Agent skills** for the Mountaya products: Map Publishing, Embedded Studio in TypeScript,
+  SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the
+  Tile API, plus authentication and webhooks.
 - **The Mountaya MCP server** configuration for Claude Code, Cursor, Codex and Gemini CLI.
 - **Engineering plugins**: the conventions Mountaya's public repositories share
   (TypeScript, Dart, Flutter, Kotlin, Swift) and the tooling policy that goes with them.
@@ -24,6 +25,9 @@ Entire login are needed); `<ai-repo>` below stands for the path of that checkout
 | `mountaya-webhooks` | All | Receive and verify signed webhook events, handle retries, duplicates and ordering, recover missed events, and find what emits each event. |
 | `mountaya-map-publishing` | Map Publishing | Publish a read-only interactive map in an iframe. |
 | `mountaya-sdk-typescript` | Embedded Studio, SDKs & Elements | Pick and use the `@mountaya/*` packages, from the embedded studio to the API client. |
+| `mountaya-sdk-swift` | SDKs & Elements | Add the Swift package, unreleased with 0.1.0 as its first version, to an app on Apple platforms or a Swift server: the client and its admin unit (minting session tokens, running the organization, receiving webhooks), the geo layer, navigation and the map's SwiftUI elements. |
+| `mountaya-sdk-kotlin` | SDKs & Elements | Add the Kotlin modules, unreleased with 0.1.0 as their first version, to an Android, Kotlin Multiplatform or JVM build: the client and its admin unit (minting session tokens, running the organization, receiving webhooks), the geo layer, navigation and the map's Compose elements. |
+| `mountaya-sdk-dart` | SDKs & Elements | Add the Dart packages, unreleased with 0.1.0 as their first version, to a Flutter app on Android or iOS or a Dart server: the client and its admin unit (minting session tokens, running the organization, receiving webhooks), the geo layer, navigation and the map's Flutter elements. |
 | `mountaya-data-api` | Data API | Compute routes, suggestions, isochrones and matrices; geocode; read terrain; analyze geometry. |
 | `mountaya-mcp` | MCP Server | Connect an assistant to the Mountaya MCP Server and choose an authentication mode. |
 | `mountaya-tile-api` | Tile API | Add Mountaya terrain, trail and weather layers to a MapLibre GL JS map. |
@@ -130,8 +134,9 @@ live, the git and Entire deny lists, tooling) and `mcp/servers.json`, then rende
 | `.entire/settings.json` | Session push (always, but never in a standalone repository), commit linking, telemetry and redaction |
 | `.agents/setup` | One command that sets a clone up, from Entire to the toolchain: `sh .agents/setup` (`--check` to report only). It runs `scripts/setup.mjs` from the `ai` checkout beside the repository, installs mise where `mise.toml` pins a toolchain, and runs the manifest's `setup` on it |
 | `.githooks/` | From `mise.toml`'s tasks: `pre-commit` (`mise run ci:quick`, after `sh .agents/siblings sync` pins and stages each sibling whose HEAD moved forward), `pre-push` (which on a push to `main`, from any local branch, warns about each of the manifest's `pushWarnings`, and stops a push only where `sh .agents/siblings verify` finds a pin CI could never fetch), and `install`, which wires them beside Entire's own git hooks, removes the hooks of that chain nothing runs any more, and which rendering runs when they are missing |
-| `.depot/workflows/ci.yml` | The gate on Depot CI, `mise run ci`, for every push to Entire: one job, or the parallel jobs the manifest's `ciJobs` splits it into. A repository that ships has its own `ship.yml`, which calls it first |
-| `.agents/siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`pin`, and `sync` before every commit), stops a push carrying a pin CI could never fetch (`verify`), shows where each pin stands (`status`) and fetches them in CI; in a repository another one reads, publishes each pushed commit, in CI, as the git bundle those fetch (baseline `siblings`) |
+| `.depot/workflows/ci.yml` | The gate on Depot CI, `mise run ci`, for every push to Entire: one job, or the parallel jobs the manifest's `ciJobs` splits it into, or the part of it a lone `ciJobs` entry runs in its place, the rest left to where you work. A repository that ships has its own `ship.yml`, which calls it first |
+| `.depot/workflows/mirror.yml` | In a repository the baseline's `forge.mirrors` names: on every push of `main` and of a release tag (the manifest's `mirror.tags`), Entire's `main` and every release tag pushed to the read-only GitHub mirror, never forced and never deleted |
+| `.agents/siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`pin`, and `sync` before every commit), stops a push carrying a pin CI could never fetch (`verify`), shows where each pin stands (`status`), stops a release unless every sibling is checked out, clean and at its pin (`at-pins`) and fetches them in CI; in a repository another one reads, publishes each pushed commit, in CI, as the git bundle those fetch (baseline `siblings`) |
 
 ```bash
 node ../ai/scripts/apply.mjs            # from a repository: render it
@@ -151,8 +156,8 @@ The full list of what every repository follows, and which of it is rendered or c
 
 | Tool | How it is installed | What needs it |
 | --- | --- | --- |
-| Node, Python, jq | pinned in `mise.toml` | The generator, the helpers and their fixture tests |
-| npm | comes with Node | The hook fixture tests |
+| Node, Python (`python3`), jq | pinned in `mise.toml` | The generator, the helpers and their fixture tests, the mirror workflow's push among them |
+| npm | comes with Node | The hook fixture tests, and `npm ci`, which installs `js-yaml`, the YAML parser the validator reads each skill's frontmatter with |
 | make, curl | ship with the system | `make check`, and the helpers that fetch over HTTP |
 
 ## Setup

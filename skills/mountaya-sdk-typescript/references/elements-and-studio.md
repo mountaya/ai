@@ -32,7 +32,7 @@ Read this before drawing a map, an elevation profile or a table with `@mountaya/
 ## A map
 
 ```bash
-npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.16.0 react
+npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.18.0 react
 ```
 
 ```tsx
@@ -154,7 +154,7 @@ import { ItinerarySegmentTable, ItineraryWaypointTable } from "@mountaya/element
 
 // A cut-off is an instant, and writing one needs the event's time zone, which is yours.
 const cutoffTime = new Intl.DateTimeFormat("en", { timeStyle: "short", timeZone: "Europe/Paris" });
-const formatCutoffAt = (iso: string): string => cutoffTime.format(new Date(iso));
+const formatCutoffAt = (instant: Date): string => cutoffTime.format(instant);
 
 <ItinerarySegmentTable
   columns={["segment", "profile", "distance", "elevation"]}
@@ -182,7 +182,7 @@ Embedded Studio is the course editor running inside your own product, delivered 
 npm install @mountaya/studio-react @mountaya/studio \
   @mountaya/elements-react @mountaya/elements \
   @mountaya/client-react @mountaya/client \
-  @tanstack/react-query maplibre-gl@6.16.0 react
+  @tanstack/react-query maplibre-gl@6.18.0 react
 ```
 
 Import the one stylesheet once, where the application mounts. It carries the design system and the whole family, so there is nothing else to import:
@@ -226,7 +226,7 @@ const mintSession = async () => {
 };
 
 // The session names the member the studio's writes act as: a publishable key belongs to an
-// organization, and a token minted for nobody leaves the studio read-only.
+// organization, and a token minted without `user_id` leaves the studio read-only.
 export const Studio = () => {
   const { session } = useSessionToken({ mint: mintSession });
   // Built once over the session: a request made before the first token waits for it, so the
@@ -247,7 +247,7 @@ It follows the `studio-vite` example of the SDK repository. A language asked for
 
 What the key needs: `studio-embedded` for the Map Studio API, plus `data` and `tiles`, because a studio mounted on your own domain routes and searches through the Data API and draws its tiles through the Tile API. See the `mountaya-auth` skill.
 
-**Every studio host runs on a session token minted for `studio-embedded`**, the editor and a read-only `MountayaStudioViewer` alike. It is the only token a `studio-embedded` operation accepts, and the host reads the surface off the token its client carries and refuses any other with a `MountayaConfigurationError` before the studio sends anything. What the studio draws and asks under it, its map's tiles and its Data API requests among them, is recorded as `studio-embedded` usage and never counted toward the organization's limits, allowances or invoice while the organization holds that product (without it, the session counts as `api`), held instead to 300 Data API requests and 6,000 tiles a minute per member and 3,000 and 60,000 per organization. A viewer's token names nobody: leave `user_id` out of its mint and keep `surface`. It reads as the public does, exactly what the publishable key alone reaches: each itinerary as it was last published and never its draft, public-only listings, and tiles cut from published content. A viewer that previews drafts takes a token minted for the member who looks.
+**Every studio host runs on a session token minted for `studio-embedded`**, the editor and a read-only `MountayaStudioViewer` alike. It is the only token a `studio-embedded` operation accepts, and the host reads the surface off the token its client carries and refuses any other with a `MountayaConfigurationError` before the studio sends anything. What the studio draws and asks under it, its map's tiles and its Data API requests among them, is recorded as `studio-embedded` usage and never counted toward the organization's limits, allowances or invoice while the organization holds that product (without it, the session counts as `api`), held instead to 300 Data API requests and 6,000 tiles a minute per member and 3,000 and 60,000 per organization. A viewer's token is minted without `user_id`: leave the field out of its mint and keep `surface`. It reads as the public does, exactly what the publishable key alone reaches: each itinerary as it was last published and never its draft, public-only listings, and tiles cut from published content. A viewer that previews drafts takes a token minted for the member who looks.
 
 The Map Publishing iframe needs no such token: it is not an Embedded Studio.
 
@@ -338,7 +338,7 @@ The full version is the `studio-headless` example. Individual surfaces (`Segment
 - Building a new `Mountaya` on every render. Build it once with `useState`.
 - Shipping a studio key with only `studio-embedded`. The studio's search, routing, elevation profile and map all fail: add `data` and `tiles`.
 - Minting the studio's token without `surface: "studio-embedded"`, a read-only viewer's included. The host refuses it with a `MountayaConfigurationError` before its first request.
-- Expecting a `MountayaStudioViewer` on a token naming nobody to show drafts. It reads what the publishable key alone reaches: mint its token for the member who looks to preview drafts.
+- Expecting a `MountayaStudioViewer` on a token minted without `user_id` to show drafts. It reads what the publishable key alone reaches: mint its token for the member who looks to preview drafts.
 - Minting `studio-embedded` tokens for your own clients' calls. They are recorded as the studio's and held to its bounds rather than your agreement's limits: your own clients take the default `api` surface.
 - Writing a tile `transformRequest` by hand. The map derives one from the client.
-- Promising Swift, Kotlin or Flutter components. Native SDKs are in early access with nothing to install yet.
+- Promising Embedded Studio outside TypeScript. It is TypeScript-only: the Swift, Kotlin and Dart SDKs, each published at `0.1.0`, carry the client, the map and its elements but no editor (the `mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills).

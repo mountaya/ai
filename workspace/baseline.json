@@ -8,8 +8,8 @@
     "mise": "2026.9.15",
     "node": "26.10.0",
     "npm": "11.21.0",
-    "depot": "2.103.5",
-    "oras": "1.3.6",
+    "depot": "2.103.29",
+    "oras": "1.4.0",
     "note": "Every repository's mise.toml sets this min_version and, where it runs Node, pins this Node and this npm, where it has a CI workflow, this Depot CLI, and where that workflow publishes or fetches sibling bundles, this oras. One toolchain for all of them, because a gate builds its siblings on its own pins: a sibling proven on another Node is not the sibling that ships."
   },
   "public": [
@@ -35,8 +35,15 @@
       "helix.go",
       "helix.ts"
     ],
-    "githubWeb": "https://github.com/mountayaapp",
-    "note": "Every Mountaya repository is an Entire-native repository in the mountaya project: its page is <web>/<repo> and a person clones it with `<clone>/<repo>`. The repositories in `github` are the open-source libraries that stay on GitHub, at https://github.com/mountayaapp/<repo>."
+    "mirrors": [
+      "sdk-swift",
+      "sdk-kotlin",
+      "sdk-dart",
+      "sdk-typescript"
+    ],
+    "githubWeb": "https://github.com/mountaya",
+    "githubFormer": "https://github.com/mountayaapp",
+    "note": "Every Mountaya repository is an Entire-native repository in the mountaya project: its page is <web>/<repo> and a person clones it with `<clone>/<repo>`. The repositories in `github` are the open-source libraries that stay on GitHub, at <githubWeb>/<repo>. The repositories in `mirrors` are Entire-native too, and each is mirrored read-only to GitHub at that address, where a package manager that resolves a Git address (SwiftPM) installs it from, and where a registry's page (npm, Maven Central, pub.dev) sends its readers: a committed file may name the mirror by its `https` address, never over SSH, and its source, changes and clones stay on Entire. Nothing pushes to a mirror by hand: `.depot/workflows/mirror.yml`, rendered into the mirrored repository from its manifest's `mirror`, pushes its `main` and its release tags there from Depot CI, on every push of `main` and of every release tag. `githubFormer` is the organisation's address before it was renamed: GitHub redirects it only until another account takes the name, so a committed file naming it is flagged, with the address under <githubWeb> that replaced it."
   },
   "siblings": {
     "published": [

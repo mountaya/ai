@@ -166,7 +166,7 @@ setup --yes
 rc=$?
 report '--yes sets everything up' "$([ $rc -eq 0 ] && echo yes || echo no)" "exit $rc: $(grep -E '✗|!' "$SCRATCH/out")"
 report 'a sibling on Entire is cloned with entire repo clone' "$(grep -q 'entire repo clone /et/mountaya/schemas' "$LOG" && [ -d "$WORK/schemas" ] && echo yes || echo no)" "$(cat "$LOG")"
-report 'a sibling on GitHub is cloned with git' "$(grep -q 'git clone https://github.com/mountayaapp/helix.go.git' "$LOG" && echo yes || echo no)"
+report 'a sibling on GitHub is cloned with git' "$(grep -q 'git clone https://github.com/mountaya/helix.go.git' "$LOG" && echo yes || echo no)"
 report 'the git hooks are in before Entire is turned on' "$(grep -q 'enable saw the git hooks' "$LOG" && echo yes || echo no)"
 report 'Entire is turned on for every agent' "$(grep -q 'agent add codex' "$LOG" && grep -q 'agent add cursor' "$LOG" && echo yes || echo no)"
 report 'apply.mjs renders the settings back after Entire' "$(jq -e '.commit_linking == "always"' "$REPO/.entire/settings.json" >/dev/null 2>&1 && echo yes || echo no)" "$(cat "$REPO/.entire/settings.json" 2>/dev/null)"

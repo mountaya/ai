@@ -1,6 +1,6 @@
 # Data API operations: arguments, bounds and reading rules
 
-Read the section for an operation before writing a query for it. Bounds and defaults are a snapshot of contract `v0.8.0` taken 2026-11. The schema states every one of them in its field descriptions, so confirm with `python3 scripts/introspect.py` or https://docs.mountaya.com/en/api-reference/data/ before relying on a number.
+Read the section for an operation before writing a query for it. Bounds and defaults are a snapshot of contract `v0.9.0` taken 2026-11. The schema states every one of them in its field descriptions, so confirm with `python3 scripts/introspect.py` or https://docs.mountaya.com/en/apis/data/explorer/ before relying on a number.
 
 ## Contents
 
@@ -208,7 +208,7 @@ One full-text search across six targets.
 - Each enabled target runs on its own. A target that fails leaves its section `null` and adds an entry to the result's `errors`, so one failure never aborts the others. A section is also `null` when its target was not enabled.
 - When every enabled target fails, a single one included, the field fails as a whole instead: no result and one error, the refusal of the first target in the order the sections are listed, whatever its code, where every target refused with a `4xx`, and `INTERNAL_ERROR` otherwise. It counts toward neither the monthly allowance nor an invoice, and neither does a request one of whose targets failed on Mountaya's side, which keeps every section that answered. A `ways` target whose `verifyWays` check fails there keeps its section and reports an `INTERNAL_ERROR` entry in `errors`.
 - With no target set, the query succeeds, returns nothing and records no usage, so it counts toward neither the monthly allowance nor an invoice, though it still counts toward the per-minute limit.
-- `itineraries`, `collections` and `zones` list the key's own organization only. Under a session token naming a member, public and private, as they stand (an itinerary or a zone as its draft); under one naming nobody, what a publishable key alone lists: public itineraries and zones currently published, each as last published, and public collections. Another organization's entities are never listed, and neither is a personal one. Read another organization's public itinerary by id with `itinerary`.
+- `itineraries`, `collections` and `zones` list the key's own organization only. Under a session token naming a member, public and private, as they stand (an itinerary or a zone as its draft); under one minted without `user_id`, what a publishable key alone lists: public itineraries and zones currently published, each as last published, and public collections. Another organization's entities are never listed, and neither is a personal one. Read another organization's public itinerary by id with `itinerary`.
 - A collection belongs to an organization, not to a person: every active member sees it, so `isPrivate` on a collection means "members only".
 - A feature found by several of `places`, `pois` and `ways` is returned once.
 
@@ -227,7 +227,7 @@ One saved itinerary in full, by id.
 }
 ```
 
-- The key's own organization's itinerary, public or private, is served as its current draft under a session token naming a member, and as last published under one naming nobody, as a publishable key alone would read it. Another organization's public itinerary is served as last published.
+- The key's own organization's itinerary, public or private, is served as its current draft under a session token naming a member, and as last published under one minted without `user_id`, as a publishable key alone would read it. Another organization's public itinerary is served as last published.
 - An id that does not exist and an itinerary the key may not read both answer `NOT_FOUND`.
 - An itinerary of more than 500,000 positions, every position of its segments' geometry, the vias of its routed lines included, plus one per waypoint, is more than one answer carries. It is refused with `PAYLOAD_TOO_LARGE` at `["input"]`, naming none of its fields, in a `200` whose other fields still run. The positions are counted over the whole itinerary before anything is loaded, whatever the selection asks for, so asking for fewer fields does not get past it, and the refusal comes after every other, `NOT_FOUND` included.
 - Measured fields are nullable, and zero is a real reading: a flat segment ascends 0 m. `null` means never computed.
@@ -251,7 +251,7 @@ A saved itinerary as a route file. Returns a signed URL, not the bytes.
 - Nothing is stored: no share is created and the itinerary is not changed.
 - A personal itinerary, made from an individual account and owned by no organization, is never exported and no URL is minted. It answers `NOT_FOUND` to every key, public or private, like any other itinerary the key may not read.
 - An itinerary of more than 500,000 positions, counted as `itinerary` counts them, is refused with `PAYLOAD_TOO_LARGE` at `["input"]`, naming none of its fields, and no URL is minted. The count comes after every other refusal, `NOT_FOUND` included.
-- A draft is exported only under a session token naming a member; one naming nobody exports the published snapshot. An organization whose agreement does not include Map Publishing is refused with `PAYMENT_REQUIRED` when exporting a draft. See the `mountaya-auth` skill.
+- A draft is exported only under a session token naming a member; one minted without `user_id` exports the published snapshot. An organization whose agreement does not include Map Publishing is refused with `PAYMENT_REQUIRED` when exporting a draft. See the `mountaya-auth` skill.
 
 ## analyzeGeometry
 

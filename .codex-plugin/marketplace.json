@@ -9,8 +9,8 @@
     {
       "name": "mountaya",
       "source": "./providers/codex/plugin",
-      "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio and SDKs & Elements in TypeScript, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
-      "version": "1.4.0",
+      "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio in TypeScript, SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
+      "version": "1.5.0",
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"

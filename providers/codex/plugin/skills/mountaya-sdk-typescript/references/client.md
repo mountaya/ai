@@ -37,7 +37,7 @@ new Mountaya({ credential: { publishableKey: "pk_your_publishable_key" } });
 new Mountaya({ credential: { publishableKey: "pk_your_publishable_key", sessionToken } });
 ```
 
-Every call that acts as a member (each write, the collaboration and agent streams, the membership read) needs a token minted with `user_id`: the token names the member, and no header does. A `SessionTokenEngine` reads the `user_id` its mint answers, so the client refuses such a call under a token minted for nobody before sending it; a token held as a string is sent for the API to decide, which answers it with a `401`. `client.transport.actsAsMember` answers whether a call that acts as a member can be made now, and `client.transport.reachesSessionOperations` whether a client can make the calls that need a session token at all.
+Every call that acts as a member (each write, the collaboration and agent streams, the membership read) needs a token minted with `user_id`: the token names the member, and no header does. A `SessionTokenEngine` reads the `user_id` its mint answers, so the client refuses such a call under a token minted without `user_id` before sending it; a token held as a string is sent for the API to decide, which answers it with a `401`. `client.transport.actsAsMember` answers whether a call that acts as a member can be made now, and `client.transport.reachesSessionOperations` whether a client can make the calls that need a session token at all.
 
 The client reads what each operation declares and refuses a call that cannot work before anything is sent, with a `MountayaConfigurationError` naming the operation. The messages an agent meets most:
 
@@ -45,7 +45,7 @@ The client reads what each operation declares and refuses a call that cannot wor
 | --- | --- | --- |
 | "requires a session token beside the publishable key" | A Data API call, or a Map Studio operation that needs one, on a client holding no token. Where the engine's last mint failed, the error's `cause` is that failure | Mint a token on a server and hand the client a `SessionTokenEngine` as `sessionToken` |
 | "does not take a secret key" | Any call but `postSession` on a `{ secretKey }` client | Use a second client built with `{ publishableKey, sessionToken }` |
-| "holds a token minted for no user" | A write, or a read that acts as a member, under a session token minted without `user_id` | Mint the token with `user_id` set to the member signed in |
+| "holds a token minted without user_id" | A write, or a read that acts as a member, under a session token minted without `user_id` | Mint the token with `user_id` set to the member signed in |
 | "answers an event stream" | A collaboration feed or an agent run's events, called as a method | Open it with `createCollabTransport` or `createAgentTransport` from `@mountaya/client/events` |
 
 Two defences keep a secret key out of a browser bundle. `@mountaya/client/browser` has no secret-key credential type, so `{ secretKey }` does not compile there. And constructing a client with an `sk_` where both `window` and `document` exist throws `MountayaConfigurationError`, and so does constructing one in a React Native application, whose bundle every device that installs it holds. A worker holds neither global, so import `@mountaya/client/browser` there: the browser entry is a worker's defence.
@@ -56,6 +56,7 @@ Mint on a server:
 
 ```ts
 import { Mountaya } from "@mountaya/client";
+import { MountayaAdmin } from "@mountaya/client/admin";
 
 const secretKey = process.env.MOUNTAYA_SECRET_KEY;
 if (secretKey === undefined) {
@@ -63,7 +64,7 @@ if (secretKey === undefined) {
 }
 
 const server = new Mountaya({ credential: { secretKey } });
-const { data } = await server.admin.sessions.postSession({
+const { data } = await new MountayaAdmin(server).sessions.postSession({
   // The person your own sign-in vouches for, read from your server's session, never from the
   // request. Leave it out for a token your backend keeps, which no call acting as a member takes.
   body: { publishable_key: "pk_your_publishable_key", user_id: userId },
@@ -107,7 +108,7 @@ Your endpoint calls `POST /v1/sessions` with `{ publishable_key, user_id }`, the
 
 | Surface | Resolves to | Read |
 | --- | --- | --- |
-| `mountaya.studio.*`, `mountaya.admin.*`, `mountaya.tiles.*` | The response envelope | `const { data, extensions } = await ...` |
+| `mountaya.studio.*`, `new MountayaAdmin(mountaya).*`, `mountaya.tiles.*` | The response envelope | `const { data, extensions } = await ...` |
 | `mountaya.data.*` | The operation's own field | `const { routes } = await mountaya.data.directions(...)` |
 | The itinerary export | A `BinaryBody` | `const { bytes, contentType, filename } = await ...` |
 
@@ -165,7 +166,7 @@ Data API calls use persisted queries: the first call for a given document costs 
 
 All the status classes extend `MountayaApiError`, which carries `status`, `code`, `errors` (the platform's own entries) and, where the answer sent them, `metadata`, `requestId` (its `X-Request-Id`, the one thing to quote to support, which also ends the message), `rateLimit` (the policies it was counted against) and `retryAfter` (the whole seconds its `Retry-After` names: every `429` but a ceiling's sends one, and a `503` or a `409` coded `IDEMPOTENCY_KEY_IN_USE` may). A `MountayaPreconditionFailedError` carries `etag` too. Every error a write that sent an `Idempotency-Key` raises, a `MountayaConnectionError` included, carries it as `idempotencyKey`: send the same call again with it, never with a new one. Each class is built as `(message, status, errors, details)`, `details` being an `ApiErrorDetails` with six members, `etag`, `idempotencyKey`, `metadata`, `rateLimit`, `requestId` and `retryAfter`, each where the answer sent it, and `errorForStatus` picks the class a status maps to, as a test double needs. The base of everything is `MountayaError`.
 
-A `402` states a fact about the organization's agreement, and no code fixes it. Show the error's message, which names the fact and points to Talk to us (https://mountaya.com/en/contact/), and never retry:
+A `402` states a fact about the organization's agreement or its billing details, and no code fixes it. Every 402 is a `MountayaBillingError`, whatever fact it refused for: show the error's message, which says which fact applies and where it is resolved, and never retry. What each fact means is in the `mountaya-auth` skill:
 
 ```ts
 import { MountayaBillingError } from "@mountaya/client";
@@ -182,6 +183,32 @@ try {
 ```
 
 Where a thrown value may come from a second copy of the package (resolved once as ESM and once as CommonJS, or installed twice), `instanceof` answers false. `isMountayaError` and `isMountayaApiError` classify by the name each class declares and work across copies.
+
+An error's `code`, the first entry's, and each entry's `extensions.code` are an `ErrorCode`: the union of every code the Map Studio API, the Data API and the Tile API declare, so an editor offers each one and a `switch` on it is checked, kept open so a code a later release of the API sends arrives as sent rather than failing. `hasCode` asks every entry, not the first alone, since one refusal may name several codes. The code is reported beside the class rather than choosing it:
+
+```ts
+import { isMountayaApiError } from "@mountaya/client";
+
+try {
+  await mountaya.studio.itineraries.postItineraryPublication({ itinerary_id });
+} catch (error) {
+  if (!isMountayaApiError(error)) throw error;
+  switch (error.code) {
+    case "LIMIT_REACHED":
+      // A ceiling: free a place, or change the agreement.
+      showAgreementNotice(error);
+      break;
+    case "UNAUTHORIZED":
+      console.warn("Check the credential, or mint a new session token.");
+      break;
+    default:
+      // Any entry, the first or another: one refusal may name several codes.
+      if (error.hasCode("VALIDATION_FAILED")) {
+        console.warn(error.errors.map((entry) => entry.message).join("\n"));
+      }
+  }
+}
+```
 
 A field path is at `entry.extensions.path` on a Data API error, from the root of the input (`["input", "waypoints", 0]`), and at `entry.path` on a Map Studio or Tile API error, from the root of the request (`["request", "body", "name"]`).
 
@@ -224,7 +251,7 @@ await mountaya.studio.itineraries.postItinerary({
 ```
 
 - The key needs the `studio-embedded` scope, the session token must be minted with `surface: "studio-embedded"` and `user_id` for the member the write acts as (any other surface is a `401`), and that member must be an owner, an admin or a contributor.
-- Creating and editing a draft is unmetered, and both need an organization whose agreement includes Map Studio: without it every write answers `402`. Publishing (`postItineraryPublication`, and `postZonePublication` for a zone) also needs Map Publishing, and is held to the number of published itineraries, or of published zones, the agreement allows, so confirm it separately, and expect a `MountayaBillingError` there once that number is reached.
+- Creating and editing a draft is unmetered, and both need an organization whose agreement includes Map Studio. Publishing (`postItineraryPublication`, and `postZonePublication` for a zone) also needs Map Publishing: a product the agreement does not include is a `MountayaBillingError`, whose facts are in the `mountaya-auth` skill. Publishing is also held to the number of published itineraries, or of published zones, the agreement allows, so confirm it separately: a first publish past that number is a ceiling, a `MountayaRateLimitError` coded `LIMIT_REACHED`, never retried.
 - Where the member changes (a sign-in, an account switch), mint a token for the next one: the session is the whole statement of who acts. In React, mount the component that calls `useSessionToken` under a `key` naming the user.
 - Every write but `postSession`, `postOrganizationLookup` and the two collaboration signals sends an `Idempotency-Key`, drawn once per call from the runtime's cryptographic random source and the same on every attempt, so a write retried after its answer was lost is answered from the stored answer rather than run again, and a delete asked again answers the `200` the first one did. A runtime with no such source sends no key. A `5xx` answered before the write was made keeps nothing, so the write asked again runs; one answered after the write was made is answered on every repeat with `MountayaIdempotentAnswerUnavailableError`, so the write is made once. To repeat a write yourself (after a reload, from a queue), pass the `idempotencyKey` you used the first time, which every error of the call carries. A key is held 12 hours, the same key with another request is a `400`, and `onResponse` is told `replayed: true` of an answer the API gave again for a key.
 - A write can be conditional on the version you read: send the resource's `etag` back as `ifMatch`, and the write lands only if nobody changed the resource since. A stale tag rejects with `MountayaPreconditionFailedError` (`412`), never retried: read again and decide what the write should be now. Without `ifMatch` a write replaces what is there.
@@ -344,9 +371,11 @@ export const App = ({ children }: { children: ReactNode }) => (
 - Calling `new Date(itinerary.updated_at)`. It is already a `Date`.
 - Mixing versions of the `@mountaya/*` packages. Peers are pinned exactly and the install fails with `ERESOLVE`.
 - Hand-editing a `*.gen.ts`. The wire surface comes from https://entire.com/et/mountaya/schemas.
-- Reading the class of a Data API `402` as the reason. The Data API reports every 402 as `PAYMENT_REQUIRED`, so the class there is always `MountayaBillingError`: read the message.
-- Answering a `402` in code: a retry, a redirect, a payment form. Show the message, which points to Talk to us.
+- Reading the class of a `402` as the reason. Every 402 is a `MountayaBillingError` whatever it refused for: read the message, and the `mountaya-auth` skill for what each fact means.
+- Answering a `402` in code: a retry, a redirect, a payment form. Show the message, which says where the organization resolves it.
+- Reading only `error.code` where any entry may carry the code you look for. `code` is the first entry's: ask `error.hasCode(...)`, and keep a `default` in a `switch` on an `ErrorCode`, since the set is open.
 - Expecting `timeoutMs` to bound the whole retry sequence. It bounds each attempt.
 - Retrying a `412`. It says the resource changed since it was read: read it again and decide.
 - Handing one `idempotencyKey` to two different writes. The second is a `400`; the client draws a fresh key for every call you do not hand one.
 - Calling a collaboration feed or an agent run's events as a method. The client refuses it before sending: open it from `@mountaya/client/events`.
+- Reaching for `mountaya.admin`. The client has no such member: the organization's operations, minting a session token and receiving webhooks are the admin unit's, `new MountayaAdmin(mountaya)` and `constructWebhookEvent` from `@mountaya/client/admin`, and the types only they reach (`Membership`, `PublishableKey`, `WebhookEndpoint` and the rest) are exported there too. The organization lookup alone is the core's, `mountaya.studio.organizations.postOrganizationLookup`.

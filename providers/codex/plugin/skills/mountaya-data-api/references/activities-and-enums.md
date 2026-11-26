@@ -1,6 +1,6 @@
 # Activities and enums
 
-Read this before choosing an `activity` or passing an enum value. Everything here is a snapshot of contract `v0.8.0` taken 2026-11. Which activities route and which are analyzed changes as the product grows, so verify with `python3 scripts/introspect.py` or https://docs.mountaya.com/en/concepts/ before telling a user an activity is or is not supported.
+Read this before choosing an `activity` or passing an enum value. Everything here is a snapshot of contract `v0.9.0` taken 2026-11. Which activities route and which are analyzed changes as the product grows, so verify with `python3 scripts/introspect.py` or https://docs.mountaya.com/en/concepts/ before telling a user an activity is or is not supported.
 
 ## Contents
 

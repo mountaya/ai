@@ -7,7 +7,7 @@
 #
 # Only `dart compile` is denied. `flutter build` writes under `build/`, which
 # every Flutter repository already ignores, so a guard on it would fire where
-# its rule does not hold — and a guard that fires where its rule does not hold
+# its rule does not hold, and a guard that fires where its rule does not hold
 # teaches the reader to ignore guards.
 #
 # This is deliberately NOT in mountaya-core: core is enabled in repositories

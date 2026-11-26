@@ -8,8 +8,10 @@ description: >-
   installing an @mountaya package, choosing which one answers a need,
   drawing a map with MapView and MapControls, rendering an elevation profile
   or segment table with no map, calling the Map Studio API, the Data API or
-  the Tile API through the typed Mountaya client, handling MountayaApiError
-  and the 402 error classes, or rotating a session token.
+  the Tile API through the typed Mountaya client, handling MountayaApiError,
+  MountayaBillingError and the other typed errors, rotating a session token,
+  or minting one, managing an organization or verifying a webhook with
+  MountayaAdmin and constructWebhookEvent from @mountaya/client/admin.
 ---
 
 # Mountaya SDKs & Elements for TypeScript
@@ -18,16 +20,17 @@ Six npm packages: a typed client for every Mountaya API, elements that draw the 
 
 ## Pinned facts
 
-- **Packages.** `@mountaya/client`, `@mountaya/client-react`, `@mountaya/elements`, `@mountaya/elements-react`, `@mountaya/studio`, `@mountaya/studio-react`. They are published together at one version and pin each other exactly, so update all of them together.
+- **Packages.** `@mountaya/client`, `@mountaya/client-react`, `@mountaya/elements`, `@mountaya/elements-react`, `@mountaya/studio`, `@mountaya/studio-react`. They are published to npm together at one version, `0.1.0` as of 2026-11, and pin each other exactly, so install and update all of them at that one version.
 - **Runtime.** Node 22.18.0 or newer (`engines.node`), modern browsers, and React Native for the client. The React packages peer on React 19; the query hooks peer on `@tanstack/react-query` 5; the renderer peers on `maplibre-gl` 6.
 - **Two families, split by who calls `fetch`.** `client` speaks to the API and renders nothing. `elements` render and never call `fetch`. `studio` holds the editor's rules with no renderer and no framework. Each has one React binding.
-- **One client, a namespace per API.** `mountaya.studio` (itineraries, collections, zones), `mountaya.admin` (the organization, its keys, members, usage, billing records, webhooks, session tokens), `mountaya.agent` (an AI agent run), `mountaya.data` (the Data API), `mountaya.tiles` (tile specifications). Method names are the contract's `operationId`. The event streams (a collaboration feed, an agent run's events) are opened from `@mountaya/client/events`, never called as methods.
+- **One client, a namespace per API.** `mountaya.studio` (itineraries, collections, zones, activities, layers, collab, organizations), `mountaya.agent` (an AI agent run), `mountaya.data` (the Data API), `mountaya.tiles` (tile specifications). Method names are the contract's `operationId`. The event streams (a collaboration feed, an agent run's events) are opened from `@mountaya/client/events`, never called as methods.
+- **The organization is the admin unit's.** Its keys, members, invitations, usage, billing records and webhook endpoints, the acting user's own memberships and preferences, minting a session token and receiving webhooks live in `@mountaya/client/admin`, a subpath of the same package: `new MountayaAdmin(mountaya).<resource>.<operationId>(…)`, where `MountayaAdmin` is built over the client of either entry point, and building it twice over one client costs nothing. The client itself has no `admin` member, so an application that only draws maps, edits itineraries or reads the Data API never imports it. The organization lookup is the one organization operation the core unit holds: `mountaya.studio.organizations.postOrganizationLookup`, which takes the publishable key in its body, sends no credential and answers the organization with its settings, so an application reads it with no admin unit.
 - **Two result shapes.** A Data API method resolves to the operation's own field: `const { routes } = await mountaya.data.directions(...)`. A Map Studio or Tile API method resolves to the envelope: read `data`.
 - **Dates are `Date`.** Every timestamp the contract declares is already decoded.
 - **Errors are typed.** The platform's failures extend `MountayaApiError`; classify with `isMountayaApiError`. A wrong client configuration throws `MountayaConfigurationError` before any request, and a wrong Data API field selection throws `MountayaSelectionError`.
 - **Authentication.** Credentials, scopes, rate limits and what each 402 means live in the `mountaya-auth` skill (or https://docs.mountaya.com/en/authentication/). This skill covers only how the client carries them.
-- **Every studio host runs on a session token minted for `studio-embedded`**, the editor and the read-only `MountayaStudioViewer` alike: your server mints it with `surface: "studio-embedded"`, and the host refuses any other token, and a publishable key given no session token, before its first request. What the studio asks under it is recorded apart and never counted toward the organization's limits while the organization holds Embedded Studio. A read-only viewer's token names nobody and reads as the public: each itinerary as last published, never its draft.
-- **Other languages.** Native SDKs for Swift, Kotlin and Flutter are in early access, with nothing to install yet.
+- **Every studio host runs on a session token minted for `studio-embedded`**, the editor and the read-only `MountayaStudioViewer` alike: your server mints it with `surface: "studio-embedded"`, and the host refuses any other token, and a publishable key given no session token, before its first request. What the studio asks under it is recorded apart and never counted toward the organization's limits while the organization holds Embedded Studio. A read-only viewer's token is minted without `user_id` and reads as the public: each itinerary as last published, never its draft.
+- **Other languages.** Swift, Kotlin and Dart have SDKs of their own, each published at `0.1.0` (SwiftPM from https://github.com/mountaya/sdk-swift, Maven Central under `com.mountaya`, pub.dev) and each with a skill of its own. None of them carries the editor, since Embedded Studio is TypeScript-only. `mountaya-sdk-swift`: the client and the geo layer on Apple platforms and Linux, and the map, its elements and navigation in an iPhone or iPad app. `mountaya-sdk-kotlin`: the client, the geo layer and the map's engine on the jvm, Android and iOS, and the map, its elements and navigation on Android. `mountaya-sdk-dart`, the Mountaya Dart SDK: the client, its admin unit and the geo layer as pure-Dart packages, for a Flutter app and for a Dart server, and the map, its elements and navigation as Flutter plugins for Android and iOS.
 
 ## Which package answers which need
 
@@ -36,8 +39,9 @@ Six npm packages: a typed client for every Mountaya API, elements that draw the 
 | A published map with no build step at all | Nothing: the Map Publishing iframe | | `mountaya-map-publishing` skill |
 | Call the API from Node, a worker, a browser or React Native | `@mountaya/client` | `Mountaya` | `references/client.md` |
 | The same in React, with query hooks and a session hook | `@mountaya/client-react` | `MountayaProvider`, `useSessionToken`, `useItinerary` | `references/client.md` |
-| Manage webhook endpoints, read events and deliveries, resend or redeliver | `@mountaya/client` | The `mountaya.admin.webhooks` namespace | `mountaya-webhooks` skill |
-| Verify a webhook delivery and read its typed event | `@mountaya/client` | `constructWebhookEvent` | `mountaya-webhooks` skill |
+| Manage an organization: its keys, members, invitations, usage and billing records, or mint a session token | `@mountaya/client` | `new MountayaAdmin(mountaya)`, `MountayaAdmin` from `@mountaya/client/admin` | `references/client.md` |
+| Manage webhook endpoints, read events and deliveries, resend or redeliver | `@mountaya/client` | `new MountayaAdmin(mountaya).webhooks`, `MountayaAdmin` from `@mountaya/client/admin` | `mountaya-webhooks` skill |
+| Verify a webhook delivery and read its typed event | `@mountaya/client` | `constructWebhookEvent` from `@mountaya/client/admin` | `mountaya-webhooks` skill |
 | A map with controls, in React | `@mountaya/elements-react` | `MapView`, `MapControls`, `MountayaElementsProvider` | `references/elements-and-studio.md` |
 | An elevation profile or a segment table, with no map on the page | `@mountaya/elements-react` | `ItineraryProfile`, `ItinerarySegmentTable` from `/elements` | `references/elements-and-studio.md` |
 | Draw Mountaya data on a MapLibre map without React, or use the geometry and profile maths alone | `@mountaya/elements` | Subpaths such as `/geo`, `/profile`, `/units` | `references/elements-and-studio.md` |
@@ -51,19 +55,20 @@ Six npm packages: a typed client for every Mountaya API, elements that draw the 
 npm install @mountaya/client
 
 # A map with controls, in React.
-npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.16.0 react
+npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.18.0 react
 
 # Embedded Studio.
 npm install @mountaya/studio-react @mountaya/studio \
   @mountaya/elements-react @mountaya/elements \
   @mountaya/client-react @mountaya/client \
-  @tanstack/react-query maplibre-gl@6.16.0 react
+  @tanstack/react-query maplibre-gl@6.18.0 react
 ```
 
 ## A first program
 
 ```ts
 import { isMountayaApiError, Mountaya } from "@mountaya/client";
+import { MountayaAdmin } from "@mountaya/client/admin";
 
 const publishableKey = process.env.MOUNTAYA_PUBLISHABLE_KEY;
 const secretKey = process.env.MOUNTAYA_SECRET_KEY;
@@ -72,9 +77,10 @@ if (publishableKey === undefined || secretKey === undefined) {
 }
 
 try {
-  // A server holds the secret key and mints the session token the Data API requires.
+  // A server holds the secret key and mints the session token the Data API requires. Minting is
+  // the admin unit's.
   const server = new Mountaya({ credential: { secretKey } });
-  const { data: session } = await server.admin.sessions.postSession({
+  const { data: session } = await new MountayaAdmin(server).sessions.postSession({
     body: { publishable_key: publishableKey },
   });
 
@@ -133,7 +139,7 @@ These rules protect the user's organization: its quota, its bill and its data. T
 - *Always mint the session token for the member it acts as.* Every call that acts as a member (each write, the collaboration and agent streams, the membership read) needs a session token minted with `user_id`: the token names the member, and no header does. A write needs a member with a write role. A token minted without `user_id` reads and never writes: the client refuses such a call before sending it where it knows whom the token names, and the API answers it with a `401` otherwise.
 - *Never wrap a call in a retry loop.* The client already retries a `429` (never a ceiling's, coded `LIMIT_REACHED`, which no wait lifts), and a `502`, `503`, `504` or network failure of a read and of every write that carries an `Idempotency-Key` (each one but `postSession`, the organization lookup and the collaboration signals), with jittered backoff inside a one-minute budget. A repeat whose first attempt finished is answered from the stored answer, and a write a `5xx` answered after it was made is never made twice under its key. It never repeats a `412`, which asks for a fresh read, or a `409` coded `IDEMPOTENCY_ANSWER_UNAVAILABLE` (`MountayaIdempotentAnswerUnavailableError`), whose write was made: read the resource again. A second loop multiplies the spend.
 - *Always classify errors with `isMountayaApiError` or the typed classes, never by message.* Messages are localized, and `instanceof` fails across two copies of the package.
-- *Never treat a 402 as something code can fix.* `MountayaBillingError` states a fact about the organization's agreement or its billing details; show the error's message, which names the fact and points to Talk to us, and never retry.
+- *Never treat a 402 as something code can fix.* Every 402 is a `MountayaBillingError`, whatever fact it refused for: show the error's message, which says which fact applies and where it is resolved, and never retry. What each fact means is in the `mountaya-auth` skill.
 - *Never read `data` on a Data API result, and always on a Map Studio or Tile API result.* TypeScript reports the mistake; plain JavaScript reads `undefined` and carries on.
 - *Never call `new Date()` on a field the contract declares as a timestamp.* It is already a `Date`.
 - *Always hold one client for the life of the process or the component.* Build it once (`useState(() => new Mountaya(...))` in React), so caches, maps and the session engine stay keyed on one object.
@@ -144,7 +150,12 @@ These rules protect the user's organization: its quota, its bill and its data. T
 
 - SDK overview and install: https://docs.mountaya.com/en/sdks/typescript/ and https://docs.mountaya.com/en/sdks/typescript/install/
 - The client: https://docs.mountaya.com/en/sdks/typescript/client/
-- Map, elevation profile, tables: https://docs.mountaya.com/en/sdks/typescript/map/, https://docs.mountaya.com/en/sdks/typescript/elevation-profile/, https://docs.mountaya.com/en/sdks/typescript/tables/
+- On a server, the admin unit and webhooks: https://docs.mountaya.com/en/sdks/typescript/admin/, https://docs.mountaya.com/en/sdks/typescript/webhooks/
+- Map, controls, search: https://docs.mountaya.com/en/sdks/typescript/map/, https://docs.mountaya.com/en/sdks/typescript/controls/, https://docs.mountaya.com/en/sdks/typescript/search/
+- Elevation profile, tables: https://docs.mountaya.com/en/sdks/typescript/elevation-profile/, https://docs.mountaya.com/en/sdks/typescript/tables/
+- Geo without a map and navigation: https://docs.mountaya.com/en/sdks/typescript/geo/, https://docs.mountaya.com/en/sdks/typescript/navigation/
+- Every public name by capability: https://docs.mountaya.com/en/sdks/typescript/reference/api/; the same capabilities in Swift, Kotlin and Dart: https://docs.mountaya.com/en/sdks/swift/reference/api/, https://docs.mountaya.com/en/sdks/kotlin/reference/api/, https://docs.mountaya.com/en/sdks/dart/reference/api/
 - The studio: https://docs.mountaya.com/en/sdks/typescript/studio/
-- Runnable examples: https://docs.mountaya.com/en/sdks/typescript/examples/ and https://entire.com/et/mountaya/sdk-typescript (`examples/`)
+- Tutorials: https://docs.mountaya.com/en/sdks/typescript/tutorials/route-planner/ and https://docs.mountaya.com/en/sdks/typescript/tutorials/race-course/
+- Runnable examples: https://github.com/mountaya/sdk-typescript (`examples/`)
 - Product pages: https://www.mountaya.com/en/platform/sdks/ and https://www.mountaya.com/en/platform/embedded-studio/

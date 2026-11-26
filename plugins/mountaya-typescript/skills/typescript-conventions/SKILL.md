@@ -10,7 +10,7 @@ description: >-
   `vercel-react-best-practices`), component prop-API shape (use `vercel-composition-patterns`),
   and helix.ts release discipline (use `helix-ts-discipline`).
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Mountaya TypeScript conventions
@@ -42,14 +42,14 @@ smoke test"). Describe what the code does and why, in the present tense.
 
 **The phrases to grep for are "used to", "was previously", "no longer", "had been", "stopped
 being" and "until now".** Each of them narrates a change rather than describing the code, and
-each is right on the day it is written and wrong forever after — a reader six months later
+each is right on the day it is written and wrong forever after: a reader six months later
 cannot tell which sentence still holds, and the comment that explains the most is the one most
 likely to be stale. Rewrite the sentence so it argues for the shape the code HAS, usually by
 naming the alternative and what it would cost: "a set keyed on the via set re-asks on any
 mutation" rather than "the memo used to be keyed on the via set".
 
-Two things this does NOT forbid. "Used to" in its purposive sense is ordinary English and stays
-— "a fixture used to populate a store" is describing a purpose, not a past. And a rule stated as
+Two things this does NOT forbid. "Used to" in its purposive sense is ordinary English and stays:
+"a fixture used to populate a store" is describing a purpose, not a past. And a rule stated as
 the failure it catches is present tense even when it sounds historical: "a pattern that stopped
 matching would shrink the scanned set" is a hypothetical, not a memoir.
 

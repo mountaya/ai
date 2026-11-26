@@ -400,7 +400,7 @@ for (const tool of baseline.tools.filter((tool) => !tool.required)) {
 
 // --- Run ---------------------------------------------------------------------------
 
-console.log(paint("1", `${name}: ${CHECK ? "checking" : "setting up"} with mountayaapp/ai ${version}`));
+console.log(paint("1", `${name}: ${CHECK ? "checking" : "setting up"} with mountaya/ai ${version}`));
 let failed = 0;
 let changed = false;
 for (const step of steps) {

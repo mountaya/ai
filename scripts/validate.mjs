@@ -17,12 +17,26 @@ const fail = (file, message) => errors.push(`${file}: ${message}`);
 // product that no longer exists under that name.
 const RETIRED = ["Outdoor Intelligence", "Outdoor Tiles", "Outdoor Map SDKs", "Map Embedding"];
 // Every Mountaya repository lives on Entire but the open-source libraries the
-// baseline's `forge.github` names. A GitHub link to any other one is dead.
+// baseline's `forge.github` names. A GitHub link to any other one is dead, but a
+// mirror's (`forge.mirrors`) web address, which a package manager installs from.
+// One under the organisation's former name (`forge.githubFormer`) is flagged
+// wherever it points: GitHub redirects it only until another account takes it.
 const FORGE = JSON.parse(fs.readFileSync(at("workspace/baseline.json"), "utf8")).forge;
-function movedFromGithub(text) {
-  return [...text.matchAll(/github\.com[/:]mountayaapp\/([\w.-]+)/g)]
-    .map(([, name]) => name.replace(/\.git$/, "").replace(/\.$/, ""))
-    .filter((name) => !FORGE.github.includes(name));
+const organisation = (web) => new URL(web).pathname.replace(/^\/+|\/+$/g, "");
+const [GITHUB_ORG, GITHUB_FORMER_ORG] = [FORGE.githubWeb, FORGE.githubFormer].map(organisation);
+// What is wrong with each GitHub address the text names, one message each.
+function forgeFindings(text) {
+  return [...text.matchAll(new RegExp(`github\\.com([/:])(${GITHUB_ORG}|${GITHUB_FORMER_ORG})/([\\w.-]+)`, "g"))]
+    .map(([, separator, org, raw]) => [separator, org, raw.replace(/\.git$/, "").replace(/\.$/, "")])
+    .flatMap(([separator, org, name]) => {
+      if (!FORGE.github.includes(name) && !(separator === "/" && FORGE.mirrors.includes(name))) {
+        return [`names github.com${separator}${org}/${name}, which lives at ${FORGE.web}/${name}`];
+      }
+      if (org === GITHUB_FORMER_ORG) {
+        return [`names github.com${separator}${org}/${name}, under the GitHub organisation's former name: name github.com${separator}${GITHUB_ORG}/${name}`];
+      }
+      return [];
+    });
 }
 // The Tile API's layer catalog is /v1/tile-layers, under `tiles`. /v1/layers is the
 // Map Studio API's, under `publishing`, so the Tile API's host never answers it,
@@ -40,7 +54,7 @@ const PRODUCT_FRONTMATTER = ["name", "description", "allowed-tools"];
 // the publishable key has to ride the embed's `src`: the framing page hands the
 // session token over at runtime, so a page saying every credential travels in the
 // query string has an integrator put a token there and never answer the ask. The
-// embed's session script asks `/api/mountaya-embed-session`, a mint naming no user,
+// embed's session script asks `/api/mountaya-embed-session`, a mint without `user_id`,
 // so a page sending it to the Embedded Studio's `/api/mountaya-session` hands it a
 // member's token, which it refuses. Removing a member stops their connectors at the
 // next token refresh, not at once, so a grant said to end with the removal hides the
@@ -121,13 +135,13 @@ function embedCountsLeavingOutTheBaseMap(text) {
     .filter((line) => line.includes("`embedding`") && COUNTED.test(line) && !line.includes("`terrain`"));
 }
 
-// A session token naming nobody is held per calling address exactly as a key sent
-// without one is, on the Tile API and on Map Studio API reads. A sentence stating a
-// per-address bound for "a key sent without a session token" alone leaves the
-// `address` 429 a nameless token meets unexplained, so the token has to be named
+// A session token minted without `user_id` is held per client IP address exactly as
+// a key sent without one is, on the Tile API and on Map Studio API reads. A sentence
+// stating a per-address bound for "a key sent without a session token" alone leaves
+// the `address` 429 a nameless token meets unexplained, so the token has to be named
 // right after it. A table row is one sentence until its first full stop.
-const ADDRESS_BOUND = /calling address|per address|visitor address/i;
-const NAMELESS_TOKEN_NEXT = /^,? or with one naming nobody\b/;
+const ADDRESS_BOUND = /client(?:'s)? IP address|per address|visitor address/i;
+const NAMELESS_TOKEN_NEXT = /^,? or with one minted without `user_id`/;
 function addressBoundsLeavingOutANamelessToken(text) {
   return text
     .split(/\n|(?<=\.)\s+/)
@@ -150,35 +164,69 @@ function walk(dir, match, found = []) {
   return found;
 }
 
+// The frontmatter is read by a YAML parser, js-yaml, as the skills CLI and every agent read it,
+// so a skill a parser cannot read, or reads otherwise than its author wrote it, fails here
+// rather than being skipped wherever it is installed: a folded description whose first line is
+// indented deeper than the next ends there, and the line after it is no field. It is the one
+// dependency of this repository, which `npm ci` installs and `sh .agents/setup` runs.
+let yaml;
+try {
+  yaml = await import("js-yaml");
+} catch {
+  console.error("validate: js-yaml is not installed, and the skills' frontmatter is read with it. Run `npm ci`.");
+  process.exit(1);
+}
+
+// Answers `{ fields }`, the frontmatter as a YAML parser reads it, or `{ invalid }`, why no
+// parser reads it as its author meant, or null where the file has none.
 function frontmatter(text) {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
   if (!match) return null;
-  const fields = {};
-  let key = null;
   for (const line of match[1].split("\n")) {
     const top = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
-    if (top) {
-      if (top[1] in fields) return { invalid: `duplicate field "${top[1]}"` };
-      // A plain scalar cannot hold ": " or " #": a YAML parser stops there, and the
-      // skills CLI skips the whole file. Such a value has to be folded or quoted.
-      if (!/^(>-?|\||["'].*["'])?$/.test(top[2]) && /: | #/.test(top[2])) {
-        return { invalid: `field "${top[1]}" is a plain value containing ": " or " #": fold it with >-` };
-      }
-      key = top[1];
-      fields[key] = top[2].replace(/^>-?\s*$/, "").replace(/^["']|["']$/g, "");
-    } else if (key && /^\s+\S/.test(line)) {
-      fields[key] = `${fields[key]} ${line.trim()}`.trim();
+    // A plain scalar holding " #" ends there, the rest read as a comment, and one holding ": "
+    // is no scalar at all: such a value has to be folded or quoted.
+    if (top && !/^(>-?|\||["'].*["'])?$/.test(top[2]) && /: | #/.test(top[2])) {
+      return { invalid: `field "${top[1]}" is a plain value containing ": " or " #": fold it with >-` };
     }
   }
-  return fields;
+  let fields;
+  try {
+    fields = yaml.load(match[1], { schema: yaml.CORE_SCHEMA });
+  } catch (error) {
+    const reason = (error.reason ?? error.message).split("\n")[0];
+    const where = error.mark ? ` (frontmatter line ${error.mark.line + 1})` : "";
+    return { invalid: `the frontmatter is not YAML a parser reads, so the skill is skipped wherever it is installed: ${reason}${where}` };
+  }
+  if (fields === null || typeof fields !== "object" || Array.isArray(fields)) return { invalid: "the frontmatter is not a mapping of fields" };
+  for (const key of ["name", "description"]) {
+    if (key in fields && typeof fields[key] !== "string") return { invalid: `field "${key}" is not a string` };
+  }
+  return { fields };
+}
+
+// The control for the parser: the frontmatter that shipped with its folded description's first
+// line indented deeper than the next fails it, and its correction, and a plain value, pass it.
+{
+  const shipped = ["---\nname: shipped\ndescription: >-\n    A first line indented four spaces,\n  and a second indented two. Use when testing.\n---\n"];
+  const through = [
+    "---\nname: corrected\ndescription: >-\n  A first line indented two spaces,\n  and a second indented two. Use when testing.\n---\n",
+    "---\nname: plain\ndescription: One plain line. Use when testing.\nmetadata:\n  version: \"1.1.0\"\n---\n",
+  ];
+  const missed = shipped.filter((text) => !frontmatter(text)?.invalid);
+  const flagged = through.filter((text) => !frontmatter(text)?.fields);
+  if (missed.length > 0 || flagged.length > 0) {
+    fail("scripts/validate.mjs", `the frontmatter parser misses ${missed.length} shipped frontmatter(s) and refuses ${flagged.length} correct one(s)`);
+  }
 }
 
 function checkSkill(file, { product }) {
   const relative = path.relative(ROOT, file);
   const text = fs.readFileSync(file, "utf8");
-  const fields = frontmatter(text);
-  if (!fields) return fail(relative, "no frontmatter");
-  if (fields.invalid) return fail(relative, fields.invalid);
+  const read = frontmatter(text);
+  if (!read) return fail(relative, "no frontmatter");
+  if (read.invalid) return fail(relative, read.invalid);
+  const { fields } = read;
   const dir = path.basename(path.dirname(file));
   if (fields.name !== dir) fail(relative, `name "${fields.name}" does not match its directory "${dir}"`);
   const length = (fields.description ?? "").length;
@@ -193,12 +241,18 @@ function checkSkill(file, { product }) {
 
 // Products are always named in one order, the order of workspace/product.json.
 // A line that names two of them, and a table or list whose rows each lead with
-// one, must follow it. A skill directory counts as the product it covers.
+// one, must follow it. A skill directory counts as each product it covers: every SDK's skill
+// covers SDKs & Elements, and the TypeScript one Embedded Studio too.
 const PRODUCTS = JSON.parse(fs.readFileSync(at("workspace/product.json"), "utf8")).products;
+for (const product of PRODUCTS) {
+  for (const skill of product.skills ?? []) {
+    if (!fs.existsSync(at("skills", skill, "SKILL.md"))) fail("workspace/product.json", `${product.name} names the skill ${skill}, which skills/ does not hold`);
+  }
+}
 const PRODUCT_TERMS = PRODUCTS.flatMap((product, rank) => [
   { regex: new RegExp(product.name.replace(/[.*+?^${}()|[\]\\&]/g, (c) => (c === "&" ? "&" : `\\${c}`)).replace(/ /g, "\\s+"), "g"), rank },
   ...(product.name === "MCP Server" ? [{ regex: /\bMCP server\b/g, rank }] : []),
-  ...(product.skill ? [{ regex: new RegExp(`\\b${product.skill}\\b`, "g"), rank }] : []),
+  ...(product.skills ?? []).map((skill) => ({ regex: new RegExp(`\\b${skill}\\b`, "g"), rank })),
 ]);
 
 function productRanks(line) {
@@ -271,9 +325,7 @@ function checkProse(file) {
   checkProductOrder(file);
   const relative = path.relative(ROOT, file);
   const text = fs.readFileSync(file, "utf8");
-  for (const name of new Set(movedFromGithub(text))) {
-    fail(relative, `names github.com/mountayaapp/${name}, which lives at ${FORGE.web}/${name}`);
-  }
+  for (const finding of new Set(forgeFindings(text))) fail(relative, finding);
   for (const name of RETIRED) {
     if (text.includes(name)) fail(relative, `uses the retired name "${name}"`);
   }
@@ -287,7 +339,7 @@ function checkProse(file) {
     fail(relative, "names the Map Studio API's /v1/layers as the Tile API's catalog, which is /v1/tile-layers");
   }
   for (const sentence of addressBoundsLeavingOutANamelessToken(text)) {
-    fail(relative, `holds "a key without a session token" per calling address without naming the token naming nobody held the same way: "${sentence.slice(0, 160)}"`);
+    fail(relative, `holds "a key without a session token" per client IP address without naming the token minted without user_id that is held the same way: "${sentence.slice(0, 160)}"`);
   }
   for (const line of embedCountsLeavingOutTheBaseMap(text)) {
     fail(relative, `counts the hosted embed's \`embedding\` tiles without naming the base map, recorded under \`terrain\` and never counted: "${line.slice(0, 160)}"`);
@@ -302,23 +354,29 @@ function checkProse(file) {
 }
 
 // The control for the forge rule: a GitHub link or clone of a repository that
-// moved fails it, and the libraries still on GitHub, the bare organization and an
-// Entire link pass it.
+// moved fails it, and so does a mirror cloned over SSH and any address under the
+// organisation's former name; the libraries still on GitHub, a mirror's web
+// address, the bare organization and an Entire link pass it.
 {
   // Spelled in two halves, so apply.mjs's forge check never reads these as links.
-  const org = "github.com/" + "mountayaapp";
+  const org = "github.com/" + GITHUB_ORG;
+  const former = "github.com/" + GITHUB_FORMER_ORG;
   const shipped = [
     `The versioned contract every surface is generated from: https://${org}/schemas`,
     `git clone git@${org.replace("/", ":")}/sdk-typescript.git`,
+    `git clone git@${org.replace("/", ":")}/sdk-swift.git`,
+    `.package(url: "https://${former}/sdk-swift", from: "0.1.0")`,
+    `https://${former}/helix.go`,
   ];
   const through = [
-    "The contract's `$ref`s point at https://raw.githubusercontent.com/mountayaapp/helix.go/refs/tags/v0.28.0/",
-    "https://github.com/mountayaapp/helix.go and https://github.com/mountayaapp/helix.ts.git",
-    "Follow https://github.com/mountayaapp for the open-source libraries.",
+    `The contract's \`$ref\`s point at https://raw.githubusercontent.com/${GITHUB_ORG}/helix.go/refs/tags/v0.28.0/`,
+    `https://${org}/helix.go and https://${org}/helix.ts.git`,
+    `Follow https://${org} for the open-source libraries.`,
+    `.package(url: "https://${org}/sdk-swift", from: "0.1.0")`,
     "The schema source: https://entire.com/et/mountaya/schemas (`graphql/data/`)",
   ];
-  const missed = shipped.filter((line) => movedFromGithub(line).length !== 1);
-  const flagged = through.filter((line) => movedFromGithub(line).length !== 0);
+  const missed = shipped.filter((line) => forgeFindings(line).length !== 1);
+  const flagged = through.filter((line) => forgeFindings(line).length !== 0);
   if (missed.length > 0 || flagged.length > 0) {
     fail("scripts/validate.mjs", `the forge rule misses ${missed.length} shipped line(s) and flags ${flagged.length} correct one(s)`);
   }
@@ -329,13 +387,13 @@ function checkProse(file) {
 // address, pass it. Without it a drifted pattern would pass every skill unread.
 {
   const shipped = [
-    "| `address` | The bound on one calling address: on the Tile API, for a key sent without a session token, the iframe's included, and for a share token; on both APIs for a `studio-embedded` token naming nobody | Both |",
-    "- Before the organization's limit, a key sent without a session token, the hosted embed's included, is held per calling address to the larger of 120 a minute.",
-    "A key sent without a session token, or with one naming nobody, is held per calling address, and a key without a session token per visitor address.",
+    "| `address` | The bound on one client IP address: on the Tile API, for a key sent without a session token, the iframe's included, and for a share token; on both APIs for a `studio-embedded` token minted without `user_id` | Both |",
+    "- Before the organization's limit, a key sent without a session token, the hosted embed's included, is held per client IP address to the larger of 120 a minute.",
+    "A key sent without a session token, or with one minted without `user_id`, is held per client IP address, and a key without a session token per visitor address.",
   ];
   const through = [
-    "A key sent without a session token, or with one naming nobody, is held to the larger of 120 a minute for each calling address.",
-    "for a key sent without a session token or with one naming nobody, the calling address's bound",
+    "A key sent without a session token, or with one minted without `user_id`, is held to the larger of 120 a minute for each client IP address.",
+    "for a key sent without a session token or with one minted without `user_id`, the bound on the client's IP address",
     "Sent without a session token, the listing returns the organization's public collections.",
   ];
   const missed = shipped.filter((sentence) => addressBoundsLeavingOutANamelessToken(sentence).length !== 1);
@@ -414,9 +472,22 @@ function checkProse(file) {
   }
 }
 
+// The prose rule (AGENTS.md) refuses the em dash, and a skill is prose an agent writes its own
+// answers from, so a dash in one reaches every answer it shapes. Each line holding one fails, a
+// fence's included, since a snippet's comments are prose too.
+const EM_DASH = "—";
+function checkEmDashes(file) {
+  const relative = path.relative(ROOT, file);
+  fs.readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+    if (line.includes(EM_DASH)) fail(`${relative}:${index + 1}`, "holds an em dash, which the prose rule refuses: write a colon, a comma or two sentences");
+  });
+}
+
 for (const file of walk(at("skills"), (name) => name === "SKILL.md")) checkSkill(file, { product: true });
 for (const file of walk(at("plugins"), (name) => name === "SKILL.md")) checkSkill(file, { product: false });
 for (const file of walk(at("skills"), (name) => name.endsWith(".md"))) checkProse(file);
+for (const file of walk(at("skills"), (name) => name.endsWith(".md"))) checkEmDashes(file);
+for (const file of walk(at("plugins"), (name) => name.endsWith(".md")).filter((file) => file.includes(`${path.sep}skills${path.sep}`))) checkEmDashes(file);
 for (const name of ["README.md", "AGENTS.md", "CONTRIBUTING.md"]) checkProductOrder(at(name));
 
 for (const file of [...walk(ROOT, (name) => name.endsWith(".json"))].filter((file) => !file.includes("node_modules"))) {

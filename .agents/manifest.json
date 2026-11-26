@@ -15,5 +15,8 @@
       "Bash(bash scripts/test-setup.sh)",
       "Bash(python3 -I -B scripts/test-http.py)"
     ]
-  }
+  },
+  "setup": [
+    "npm ci"
+  ]
 }
