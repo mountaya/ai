@@ -1717,8 +1717,9 @@ R() { git -C "$REL" -c user.name=test -c user.email=test@example.com "$@"; }
 R remote add origin "$RS/entire.git"
 R add -A && R commit -q -m 'feat: First'
 R push -q origin main 2>/dev/null
-# The release, as a person runs it: this test may itself run in an agent's shell.
-release() { (cd "$REL" && unset CLAUDECODE && PATH="$RS/bin:$PATH" RELEASE_MIRROR_URL="$RS/mirror.git" RELEASE_POLL_SECONDS=1 RELEASE_WAIT_SECONDS=3 bash scripts/release.sh "$@" </dev/null 2>&1); }
+# The release, as a person runs it: this test may itself run in an agent's shell. Its tag needs a
+# tagger, and a CI runner has no git identity of its own, so the fixture's is passed down.
+release() { (cd "$REL" && unset CLAUDECODE && export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com && PATH="$RS/bin:$PATH" RELEASE_MIRROR_URL="$RS/mirror.git" RELEASE_POLL_SECONDS=1 RELEASE_WAIT_SECONDS=3 bash scripts/release.sh "$@" </dev/null 2>&1); }
 V=$(tr -d '[:space:]' <"$REL/VERSION")
 
 out=$(release "$V" --check)
