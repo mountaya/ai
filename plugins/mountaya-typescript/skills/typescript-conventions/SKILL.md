@@ -7,10 +7,9 @@ description: >-
   between `interface` and `type`, naming anything, or running the lint gate. SKIP for the rule set
   of the file you are in when a repo-local rule (`.agents/rules/*.md`) covers it, because the
   repository's copy is scoped and wins. SKIP for React render/performance (use
-  `vercel-react-best-practices`), component prop-API shape (use `vercel-composition-patterns`),
-  and helix.ts release discipline (use `helix-ts-discipline`).
+  `vercel-react-best-practices`) and component prop-API shape (use `vercel-composition-patterns`).
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Mountaya TypeScript conventions

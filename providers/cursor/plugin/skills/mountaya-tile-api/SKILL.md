@@ -128,4 +128,4 @@ These rules protect the user's organization: its quota, its bill and its data. T
 - Overlay catalog, timestamps and `surface`: https://docs.mountaya.com/en/apis/tiles/overlays/
 - MapLibre, Mapbox and deck.gl: https://docs.mountaya.com/en/apis/tiles/integration/
 - Every endpoint: https://docs.mountaya.com/en/apis/tiles/reference/
-- The contract source: https://entire.com/et/mountaya/schemas (`openapi/tiles.yaml`)
+- The contract source: https://github.com/mountaya/schemas (`openapi/tiles.yaml`)

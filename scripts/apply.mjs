@@ -50,6 +50,7 @@ import path from "node:path";
 import {
   AI,
   ENTIRE_AGENTS,
+  ENTIRE_LINK,
   ENTIRE_UNINSTALL,
   entireLeftovers,
   GENERATED,
@@ -61,7 +62,6 @@ import {
   conventionSkills,
   entireEnableCommand,
   exists,
-  forgeUrl,
   gateTasks,
   githubAddresses,
   hookInstalled,
@@ -71,7 +71,9 @@ import {
   miseTasks,
   onGithub,
   orphanedHooks,
+  readerAddress,
   readJson,
+  repoKey,
   sq,
   standalone,
   uniq,
@@ -326,7 +328,15 @@ function settings(repo, manifest, list) {
   );
   const plugins = pluginIds(manifest).filter((id) => !(standaloneRepo && id.endsWith(`@${ENTIRE_MARKETPLACE}`)));
   const enabled = forClaude(list).filter((server) => !server.optional).map((server) => server.name);
-  const { defaultMode: _mode, deny: _deny, allow: _allow, ...otherPermissions } = permissions ?? {};
+  const { defaultMode: _mode, deny: _deny, allow: _allow, additionalDirectories: _directories, ...otherPermissions } = permissions ?? {};
+  // The checkouts beside this one a session started here may work in (\`cd ../<repo>\` stays there),
+  // so Entire records the session in each one it changes. A standalone repository names none.
+  const directories = standaloneRepo ? [] : (manifest.additionalDirectories ?? []);
+  for (const directory of directories) {
+    if (typeof directory !== "string" || !/^\.\.\/[A-Za-z0-9._-]+$/.test(directory)) {
+      problem(repo, `.agents/manifest.json: additionalDirectories names ${JSON.stringify(directory)}: each entry is a checkout beside this one, ../<repo>`);
+    }
+  }
 
   const next = {
     $schema: "https://json.schemastore.org/claude-code-settings.json",
@@ -338,6 +348,7 @@ function settings(repo, manifest, list) {
     ...(hooks ? { hooks } : {}),
     permissions: {
       defaultMode: baseline.claude.defaultMode,
+      ...(directories.length > 0 ? { additionalDirectories: directories } : {}),
       ...otherPermissions,
       deny: uniq([...baseline.permissions.deny, ...(manifest.permissions?.deny ?? [])]),
       allow: uniq([
@@ -522,11 +533,15 @@ function toolingBlock(repo, manifest, list) {
       "",
     );
   }
-  lines.push("### Memory of past work", "", ...baseline.memory.map((line) => `- ${line}`), "");
+  // Brain counts a repository's agents as told about it when AGENTS.md carries its marker, so this
+  // section is rendered inside it, and the guide \`entire brain setup\` writes there is taken out
+  // again (withoutEntireAgentBlock).
+  lines.push(ENTIRE_AGENT_BEGIN, "### Memory of past work", "", ...baseline.memory.map((line) => `- ${line}`), ENTIRE_AGENT_END, "");
   const part = partialCi(manifest);
   lines.push(
     "### Review and CI",
     "",
+    "- Before you report a change done, run `sh .agents/siblings gate`. It runs the quick gate (`mise run ci:quick`) of every repository checked out beside this one that the change reaches, one at a time, with the render check of each one ai renders where ai changed and `mise run generate:check` where a sibling it reads changed; `sh .agents/siblings impact` lists them first, and why. A change to ai or schemas is done once every repository it reaches passes.",
     ...(gateTasks(repo).ci
       ? [
           manifest.runner === "none"
@@ -539,13 +554,14 @@ function toolingBlock(repo, manifest, list) {
     ...((manifest.siblings ?? []).length > 0
       ? [
           manifest.runner === "none"
-            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it commits and tags, stops unless every sibling is checked out, clean and at its pin."
-            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose commit carries no lock, which CI's checkout stops on, or whose pin no remote branch holds or its sibling's CI never ran on, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, `sh .agents/siblings pin` moves pins by hand, and `sh .agents/siblings at-pins`, which a release runs before it commits and tags, stops unless every sibling is checked out, clean and at its pin.",
+            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it tags, stops unless every sibling is checked out, clean and at its pin."
+            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose commit carries no lock, which CI's checkout stops on, or whose pin no remote branch holds or its sibling's CI never ran on, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, `sh .agents/siblings pin` moves pins by hand, and `sh .agents/siblings at-pins`, which a release runs before it tags, stops unless every sibling is checked out, clean and at its pin.",
         ]
       : []),
     ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
     ...(mirrored(repo)
       ? [
+          `- A release of this repository runs with the rest of the workspace's, from ../${baseline.release.hub} (\`mise run release\`), and is a person's. \`mise run version <X.Y.Z>\` writes it into the files, and an agent may run it;${miseTasks(repo).has("ci:local") ? " \`mise run ci:local\` is the part of the gate CI cannot run, which the release runs on the commit it tags;" : ""} \`mise run release <X.Y.Z>\` tags the pushed commit CI passed, publishes what a registry lacks and waits for the mirror, and run again it resumes where it stopped.`,
           `- Every push of \`main\` and of a release tag (${manifest.mirror.tags.map((pattern) => `\`${pattern}\``).join(", ")}) also reaches the read-only public mirror, ${mirrorUrl(path.basename(repo))}, which Depot CI pushes (\`.depot/workflows/mirror.yml\`) and nothing else does. Published metadata and links for readers name the mirror; contributors clone, push and review here.`,
         ]
       : []),
@@ -568,7 +584,7 @@ function toolingBlock(repo, manifest, list) {
     lines.push(
       repo === AI
         ? "Any other agent: the same conventions are plain skills in this repository:"
-        : `Any other agent: the same conventions are plain skills in the \`mountaya/ai\` repository (${forgeUrl("ai")}), installed for your user (\`-g\`) rather than into this repository. \`sh .agents/setup\` does it for Codex and Cursor; by hand, from a checkout beside this one:`,
+        : `Any other agent: the same conventions are plain skills in the \`mountaya/ai\` repository (${readerAddress("ai")}), installed for your user (\`-g\`) rather than into this repository. \`sh .agents/setup\` does it for Codex and Cursor; by hand, from a checkout beside this one:`,
       "",
       "```bash",
       `npx skills add ${repo === AI ? "." : "../ai"} -g ${skills.map((skill) => `--skill ${skill}`).join(" ")}`,
@@ -588,9 +604,13 @@ function toolingBlock(repo, manifest, list) {
 // AGENTS.md and CLAUDE.md between these markers. The tooling block and the
 // graph-first skill already say what it says, and two guides that each tell an
 // agent to ask them first produce an agent that follows neither, so the block is
-// taken out again.
+// taken out again. The tooling block's own memory section stands between the same
+// markers, which is what tells Brain the repository's agents know of it; it is
+// rendered again whole.
+const ENTIRE_AGENT_BEGIN = "<!-- entire-agent:begin -->";
+const ENTIRE_AGENT_END = "<!-- entire-agent:end -->";
 function withoutEntireAgentBlock(text) {
-  if (!text.includes("<!-- entire-agent:begin -->")) return text;
+  if (!text.includes(ENTIRE_AGENT_BEGIN)) return text;
   const kept = text.replace(/\n*<!-- entire-agent:begin -->[\s\S]*?<!-- entire-agent:end -->\n*/g, "\n\n").trim();
   return kept.length > 0 ? `${kept}\n` : "";
 }
@@ -702,8 +722,8 @@ function contributingBlock(repo, manifest, list) {
       ...((manifest.siblings ?? []).length > 0
         ? [
             manifest.runner === "none"
-              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` stops while any of them has uncommitted or untracked files or a HEAD no remote branch holds, naming each one, then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work); `pre-push` stops a push whose pin no remote branch holds, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it commits and tags, stops unless every sibling is checked out, clean and at its pin."
-              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose commit carries no `siblings.lock`, or whose pin no remote branch holds or its sibling's CI never ran on, and `sh .agents/siblings status` shows where each pin stands. A release runs `sh .agents/siblings at-pins` before it commits and tags, which stops unless every sibling is checked out, clean and at its pin, so the release commit never moves a pin. A pin may name an unreleased commit on any branch.",
+              ? "The gate reads the repositories beside this one as they are checked out, and nothing checks one out at a pin: `pre-commit` stops while any of them has uncommitted or untracked files or a HEAD no remote branch holds, naming each one, then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it, stops on a sibling behind or diverged from its pin, and keeps the pins of a commit that changes the lock itself or concludes a merge (`SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work); `pre-push` stops a push whose pin no remote branch holds, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it tags, stops unless every sibling is checked out, clean and at its pin."
+              : "CI builds against the commits of the repositories beside this one that `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. `pre-commit` keeps the lock on what you tested: it stops while any sibling checked out beside this one has uncommitted or untracked files or a commit not yet pushed (any branch will do), naming each one, then pins each sibling whose HEAD moved forward and stages `siblings.lock`, and stops on a HEAD behind or diverged from its pin. A commit that changes `siblings.lock` itself, such as a rollback, or concludes a merge keeps the pins it sets, and `SIBLINGS_ALLOW_DRIFT=<name> git commit` leaves a pin where it is, never past uncommitted or unpushed work. `pre-push` stops a push whose commit carries no `siblings.lock`, or whose pin no remote branch holds or its sibling's CI never ran on, and `sh .agents/siblings status` shows where each pin stands. A release runs `sh .agents/siblings at-pins` before it tags, which stops unless every sibling is checked out, clean and at its pin, so the release tags what CI tested. A pin may name an unreleased commit on any branch.",
           ]
         : []),
       ...(publishesBundles(repo) ? ["Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step."] : []),
@@ -807,8 +827,8 @@ function agentsDirBlock(repo, manifest) {
           ...((manifest.siblings ?? []).length > 0
             ? [
                 manifest.runner === "none"
-                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit stops while any of them has uncommitted work or an unpushed HEAD, then records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), `status`, `pin` and `check` show, move and check the pins by hand, and a release runs `at-pins` before it commits and tags, which stops unless every sibling is checked out, clean and at its pin. Rendered. |"
-                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying no lock or a pin CI could never fetch (`verify`), `status` and `pin` show and move the pins by hand, and a release runs `at-pins` before it commits and tags, which stops unless every sibling is checked out, clean and at its pin. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
+                  ? "| `siblings` | Records in `siblings.lock` the commit of each sibling checked out beside this one: pre-commit stops while any of them has uncommitted work or an unpushed HEAD, then records each one whose HEAD moved forward (`sync`), pre-push stops a push whose pin no remote branch holds (`verify`), `status`, `pin` and `check` show, move and check the pins by hand, and a release runs `at-pins` before it tags, which stops unless every sibling is checked out, clean and at its pin. Rendered. |"
+                  : "| `siblings` | Pins the sibling commits CI builds against in `siblings.lock`: pre-commit stops while any sibling has uncommitted work or an unpushed HEAD, then pins each sibling whose HEAD moved forward (`sync`), pre-push stops a push carrying no lock or a pin CI could never fetch (`verify`), `status` and `pin` show and move the pins by hand, and a release runs `at-pins` before it tags, which stops unless every sibling is checked out, clean and at its pin. Fetches them in CI from the bundles each sibling's CI publishes. Rendered. |",
               ]
             : publishesBundles(repo)
               ? ["| `siblings` | Publishes each pushed commit, in CI, as the bundle the repositories that read this one fetch. Rendered. |"]
@@ -1337,7 +1357,7 @@ function mirrorWorkflow(repo, manifest) {
   const filters = tags.map((pattern) => JSON.stringify(pattern.replace("*", "**"))).join(", ");
   const refspecs = tags.map((pattern) => `'refs/tags/${pattern}:refs/tags/${pattern}'`).join(" ");
   // Depot names a repository on Entire by its project and name when it scopes a secret or a variable.
-  const scoped = `${path.basename(baseline.forge.web)}/${name}`;
+  const scoped = `${path.basename(baseline.forge.project)}/${name}`;
   const script = [
     "set -euo pipefail",
     "# problem <what> [<next step>...]: what is wrong, and each thing to do about it.",
@@ -1451,7 +1471,25 @@ function mirrorWorkflow(repo, manifest) {
     "  else",
     '    : >"$ssh_dir/notes"',
     "  fi",
-    "  python3 -c 'import json, sys; tag, notes, prerelease, latest = sys.argv[1:]; print(json.dumps({\"tag_name\": tag, \"name\": tag, \"body\": open(notes).read().strip(), \"prerelease\": prerelease == \"true\", \"make_latest\": latest}))' \"$tag\" \"$ssh_dir/notes\" \"$prerelease\" \"$latest\" >\"$ssh_dir/release\"",
+    "  # The notes keep the hard wraps of the changelog they come from, which GitHub shows as line breaks:",
+    "  # each paragraph and list item is joined onto one line, and headings, list markers, tables, quotes",
+    "  # and fenced code stay as written.",
+    "  python3 -c '",
+    "import json, re, sys",
+    "tag, notes, prerelease, latest = sys.argv[1:]",
+    "starts = re.compile(r\"^\\s*(?:[-*+]|\\d+[.)])\\s|^\\s*(?:#|\\||>)\")",
+    "kept = re.compile(r\"^\\s*(?:#|\\||>|```)\")",
+    "lines, fenced = [], False",
+    "for line in open(notes).read().strip().split(\"\\n\"):",
+    "    fence = line.lstrip().startswith(\"```\")",
+    "    if lines and not fenced and not fence and line.strip() and lines[-1].strip() and not starts.match(line) and not kept.match(lines[-1]):",
+    "        lines[-1] = lines[-1].rstrip() + \" \" + line.strip()",
+    "    else:",
+    "        lines.append(line)",
+    "    if fence:",
+    "        fenced = not fenced",
+    "print(json.dumps({\"tag_name\": tag, \"name\": tag, \"body\": \"\\n\".join(lines), \"prerelease\": prerelease == \"true\", \"make_latest\": latest}))",
+    "' \"$tag\" \"$ssh_dir/notes\" \"$prerelease\" \"$latest\" >\"$ssh_dir/release\"",
     "  if github -H 'Content-Type: application/json' --data-binary @\"$ssh_dir/release\" \"$api/releases\" >/dev/null; then",
     '    echo "The mirror has a Release of $tag."',
     "  else",
@@ -1513,6 +1551,222 @@ function mirrorWorkflow(repo, manifest) {
 // a pin CI could never fetch (`verify`). Where the manifest says no runner can build this
 // repository, nothing fetches a sibling at its pin: the script pins, checks and keeps the pins
 // on pushed commits, and the gate reads each sibling as it is checked out beside this one.
+// The repositories of the workspace, in the baseline's order: every public and private one.
+const workspaceNames = () => uniq([...baseline.public, ...baseline.private]);
+
+// `impact` and `gate`, in every repository's .agents/siblings: what the work checked out beside this
+// one reaches, and the quick gate of each repository it reaches, one at a time. They read every
+// repository of the workspace checked out beside this one, and each one's siblings.lock for the
+// pins between them, so the graph is the one the checkouts hold, never a copy rendered here.
+function workspaceShell(repo) {
+  return String.raw`# --- impact and gate: what the work checked out beside this repository reaches -------------------
+
+workspace=${sq(workspaceNames().join(" "))}
+here=${sq(path.basename(repo))}
+
+# ws_dir <name>: where <name> is checked out: this clone for its own name, else beside the main
+# worktree of this one, so a linked worktree (an agent's, under .claude/worktrees/) finds them too.
+ws_base=$(dirname "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")
+ws_dir() { if [ "$1" = "$here" ]; then echo .; else echo "$ws_base/$1"; fi; }
+ws_there() { [ -e "$(ws_dir "$1")/.git" ]; }
+# ws_git <name> <git args...>: git in that clone, with none of the GIT_* variables a hook sets.
+ws_git() {
+  ws_git_dir=$(ws_dir "$1")
+  shift
+  (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
+    git --no-pager -C "$ws_git_dir" "$@"
+  )
+}
+# ws_pins <name>: each "<sibling> <commit>" the siblings.lock of <name> pins, and ws_reads the siblings alone.
+ws_pins() {
+  ws_pins_file="$(ws_dir "$1")/siblings.lock"
+  [ ! -f "$ws_pins_file" ] || awk '!/^#/ && NF == 2 { print $1, $2 }' "$ws_pins_file"
+}
+ws_reads() { ws_pins "$1" | awk '{ print $1 }'; }
+ws_plural() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $2s"; fi; }
+# ws_task <name> <task>: whether the mise.toml of <name> declares the task.
+ws_task() { [ -f "$(ws_dir "$1")/mise.toml" ] && grep -Eq "^\[tasks\.(\"$2\"|$2)\][[:space:]]*$" "$(ws_dir "$1")/mise.toml"; }
+# ws_note <name> <why>: one reason <name> is reached, written once. ws_mark <name> <list> adds it to
+# the list, once, and ws_has <name> <list> says whether the list holds it.
+ws_note() { grep -qxF -- "$2" "$ws_tmp/$1" 2>/dev/null || printf '%s\n' "$2" >>"$ws_tmp/$1"; }
+ws_mark() { grep -qxF -- "$1" "$ws_tmp/.$2" 2>/dev/null || printf '%s\n' "$1" >>"$ws_tmp/.$2"; }
+ws_has() { grep -qxF -- "$1" "$ws_tmp/.$2" 2>/dev/null; }
+
+# ws_scan: what the work checked out here reaches, into $ws_tmp. A repository is changed where it
+# has uncommitted or untracked files, commits its upstream branch lacks, or a HEAD other than the
+# commit a repository reading it pins (.changed). It reaches every repository that reads it, and
+# a change to ai every repository ai renders (.reached), in the order their pins give (.order).
+# .missing lists those not checked out beside this one.
+ws_scan() {
+  ws_tmp=$(mktemp -d)
+  trap 'rm -rf "$ws_tmp"' EXIT
+  : >"$ws_tmp/.changed"
+  : >"$ws_tmp/.missing"
+  : >"$ws_tmp/.order"
+  for name in $workspace; do
+    if ! ws_there "$name"; then
+      echo "$name" >>"$ws_tmp/.missing"
+      continue
+    fi
+    n=$(ws_git "$name" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$n" -gt 0 ]; then
+      ws_note "$name" "$(ws_plural "$n" file) uncommitted or untracked"
+      ws_mark "$name" changed
+    fi
+    if upstream=$(ws_git "$name" rev-parse -q --verify '@{upstream}' 2>/dev/null); then
+      n=$(ws_git "$name" rev-list --count "$upstream..HEAD" 2>/dev/null) || n=0
+      if [ "$n" -gt 0 ]; then
+        ws_note "$name" "$(ws_plural "$n" commit) its upstream branch lacks"
+        ws_mark "$name" changed
+      fi
+    fi
+  done
+  for reader in $workspace; do
+    ws_there "$reader" || continue
+    ws_pins "$reader" >"$ws_tmp/.pins"
+    while read -r name pin; do
+      ws_there "$name" || continue
+      at=$(ws_git "$name" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || continue
+      [ "$at" != "$pin" ] || continue
+      ws_note "$name" "HEAD is not the commit $reader pins ($(printf '%s' "$pin" | cut -c1-7))"
+      ws_mark "$name" changed
+    done <"$ws_tmp/.pins"
+  done
+  cp "$ws_tmp/.changed" "$ws_tmp/.reached"
+  # ai renders every repository with a manifest, whether that one pins ai or not.
+  if ws_has ai changed; then
+    for name in $workspace; do
+      if [ "$name" != ai ] && ws_there "$name" && [ -f "$(ws_dir "$name")/.agents/manifest.json" ]; then
+        ws_note "$name" "rendered from ai"
+        ws_mark "$name" reached
+      fi
+    done
+  fi
+  grew=yes
+  while [ "$grew" = yes ]; do
+    grew=no
+    for reader in $workspace; do
+      ws_there "$reader" || continue
+      for name in $(ws_reads "$reader"); do
+        ws_has "$name" reached || continue
+        ws_note "$reader" "reads $name"
+        if ! ws_has "$reader" reached; then
+          ws_mark "$reader" reached
+          grew=yes
+        fi
+      done
+    done
+  done
+  left=""
+  for name in $workspace; do
+    if ws_has "$name" reached; then left="$left $name"; fi
+  done
+  while [ -n "$left" ]; do
+    rest=""
+    placed=no
+    for name in $left; do
+      ready=yes
+      for sibling in $(ws_reads "$name"); do
+        if ws_has "$sibling" reached && ! ws_has "$sibling" order; then ready=no; fi
+      done
+      if [ "$ready" = yes ]; then
+        ws_mark "$name" order
+        placed=yes
+      else
+        rest="$rest $name"
+      fi
+    done
+    # Pins that read each other in a circle: the rest goes in the workspace's order.
+    if [ "$placed" = no ]; then
+      for name in $rest; do ws_mark "$name" order; done
+      break
+    fi
+    left=$rest
+  done
+}
+
+impact() {
+  ws_scan
+  if [ -s "$ws_tmp/.order" ]; then
+    echo "Reached, in the order gate checks them:"
+    while read -r name; do
+      printf '  %-16s %s\n' "$name" "$(paste -s -d ';' "$ws_tmp/$name" | sed 's/;/; /g')"
+    done <"$ws_tmp/.order"
+  else
+    echo "No repository checked out beside this one has work the others have not seen: nothing is reached."
+  fi
+  if [ -s "$ws_tmp/.missing" ]; then echo "Not checked out beside this one, so not looked at: $(paste -s -d ' ' "$ws_tmp/.missing")."; fi
+}
+
+# ws_locked: stops while a release runs from a repository checked out beside this one, whose suites
+# gate would compete with for the machine. A lock whose process is gone is said and passed over.
+ws_locked() {
+  for name in $workspace; do
+    ws_there "$name" || continue
+    lock_dir=$(ws_git "$name" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+    [ -f "$lock_dir/mountaya/release.lock" ] || continue
+    pid=$(sed -n 's/^pid=//p' "$lock_dir/mountaya/release.lock")
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      die "A release is running from ../$name (process $pid), and gate would compete with it for this machine." "Run gate again once the release is done."
+    fi
+    printf '! %s names a release that no longer runs: gate goes on.\n' "$lock_dir/mountaya/release.lock" >&2
+  done
+}
+
+# ws_check <name> <label> <command...>: one check gate runs in the clone of <name>. Its output goes
+# to a log, whose last lines are shown where it fails.
+ws_check() {
+  ws_check_name=$1
+  ws_check_label=$2
+  shift 2
+  ws_check_log="$ws_logs/$ws_check_name.$(printf '%s' "$ws_check_label" | tr -c 'A-Za-z0-9._-' '_').log"
+  if (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
+    cd "$(ws_dir "$ws_check_name")" && "$@"
+  ) >"$ws_check_log" 2>&1 </dev/null; then
+    printf '✓ %-16s %s\n' "$ws_check_name" "$ws_check_label"
+  else
+    printf '✗ %-16s %s, the last lines of %s:\n' "$ws_check_name" "$ws_check_label" "$ws_check_log"
+    tail -n 15 "$ws_check_log" | sed 's/^/    /'
+    ws_failed=$((ws_failed + 1))
+  fi
+}
+
+gate() {
+  ws_locked
+  ws_scan
+  if [ ! -s "$ws_tmp/.order" ]; then
+    echo "No repository checked out beside this one has work the others have not seen: nothing to check."
+    return 0
+  fi
+  ws_logs="$(git rev-parse --path-format=absolute --git-common-dir)/mountaya/gate"
+  rm -rf "$ws_logs"
+  mkdir -p "$ws_logs"
+  ws_failed=0
+  # ai as an absolute path, which each check reaches from the clone it runs in.
+  ws_ai=$(cd "$(ws_dir ai)" 2>/dev/null && pwd) || ws_ai=""
+  for name in $(cat "$ws_tmp/.order"); do
+    if ws_task "$name" ci:quick; then
+      ws_check "$name" "mise run ci:quick" mise run ci:quick
+    else
+      printf '! %-16s declares no ci:quick task, so nothing of its gate is checked\n' "$name"
+    fi
+    if ws_has ai changed && [ -f "$(ws_dir "$name")/.agents/manifest.json" ]; then
+      ws_check "$name" "the render of ai (apply.mjs --check)" mise exec -- node "$ws_ai/scripts/apply.mjs" --check .
+    fi
+    for sibling in $(ws_reads "$name"); do
+      ws_has "$sibling" reached || continue
+      if ws_task "$name" generate:check; then ws_check "$name" "mise run generate:check" mise run generate:check; fi
+      break
+    done
+  done
+  if [ "$ws_failed" -gt 0 ]; then die "$(ws_plural "$ws_failed" check) of gate failed." "Fix each one, then run gate again."; fi
+  echo "Every repository the work reaches passes."
+}
+`.split("\n");
+}
+
 function siblingsScript(repo, manifest) {
   const siblings = manifest.siblings ?? [];
   const github = siblings.filter((name) => onGithub(name));
@@ -1527,6 +1781,8 @@ function siblingsScript(repo, manifest) {
     ...(reads ? ["pin [<repository>...]", "check", "status", "sync", "verify [<commit>...]", "at-pins"] : []),
     ...(fetches ? ["checkout"] : []),
     ...(publishes ? ["publish"] : []),
+    "impact",
+    "gate",
   ].join(" | ");
   // The words that differ where nothing fetches a sibling at its pin.
   const unreachable = fetches ? "CI could never fetch" : "no other clone could fetch";
@@ -1568,8 +1824,12 @@ function siblingsScript(repo, manifest) {
             "#   sh .agents/siblings verify [<commit>...]    pre-push: stop where a pin those commits carry is on no remote branch",
             "#   sh .agents/siblings at-pins                 before a release: stop unless each sibling is checked out, clean, at its pin",
           ]
-        : ["# The bundles of this repository, which the repositories that read it fetch in CI.", "#"]),
+        : publishes
+          ? ["# The bundles of this repository, which the repositories that read it fetch in CI.", "#"]
+          : ["# What the work checked out beside this repository reaches.", "#"]),
     ...(publishes ? ["#   sh .agents/siblings publish                 in CI: publish this commit for the repositories that read this one"] : []),
+    "#   sh .agents/siblings impact                  the repositories checked out beside this one that the work reaches, and why",
+    "#   sh .agents/siblings gate                    the quick gate of each of them, one at a time, before a change is done",
     "#",
     ...(reads
       ? [
@@ -1607,9 +1867,9 @@ function siblingsScript(repo, manifest) {
             : ["# tree's, with no commit named), and stops where no remote branch holds a pin."]),
           ...(fetches ? ["# It also stops a pushed commit that carries no siblings.lock, on which CI's checkout stops."] : []),
           "#",
-          "# at-pins runs before a release commits and tags. It stops unless every sibling is checked out",
+          "# at-pins runs before a release tags. It stops unless every sibling is checked out",
           "# beside this one, has no uncommitted or untracked files and has its HEAD at its pin, naming each",
-          "# one that does not, so the release commit's pre-commit leaves siblings.lock as it is. It reads",
+          "# one that does not, so the release tags the commit CI tested against those pins. It reads",
           "# only this machine: no remote, no depot.",
           ...(fetches || publishes ? ["#"] : []),
         ]
@@ -1626,9 +1886,20 @@ function siblingsScript(repo, manifest) {
             : []),
         ]
       : []),
+    "# impact and gate read every repository of the workspace checked out beside this one. A",
+    "# repository is changed where it has uncommitted or untracked files, commits its upstream branch",
+    "# lacks, or a HEAD other than the commit a repository reading it pins. Every repository that reads",
+    "# a changed one is reached too, transitively, and every one ai renders where ai changed. gate runs,",
+    "# one repository at a time in the order the pins give, its `mise run ci:quick`, the render check",
+    "# where ai changed and `mise run generate:check` where a sibling it reads is reached. It stops",
+    "# while a release runs from a repository checked out beside this one.",
     "set -eu",
     ...toTopLevel(
-      reads ? "Not in a git work tree: .agents/siblings pins the siblings of a clone." : "Not in a git work tree: .agents/siblings publishes the bundles of a clone.",
+      reads
+        ? "Not in a git work tree: .agents/siblings pins the siblings of a clone."
+        : publishes
+          ? "Not in a git work tree: .agents/siblings publishes the bundles of a clone."
+          : "Not in a git work tree: .agents/siblings reads the repositories checked out beside a clone.",
     ),
     ...(reads
       ? [
@@ -2040,9 +2311,9 @@ function siblingsScript(repo, manifest) {
           "  done",
           "}",
           "",
-          "# at_pins: before a release commits and tags, each sibling is checked out, has no uncommitted or",
-          "# untracked files and has its HEAD at its pin, so the release commit's pre-commit leaves siblings.lock",
-          "# as it is. Names every sibling that is not, and what to do, then exits 1. Reads only this machine.",
+          "# at_pins: before a release tags, each sibling is checked out, has no uncommitted or",
+          "# untracked files and has its HEAD at its pin, so the release tags what CI tested against those",
+          "# pins. Names every sibling that is not, and what to do, then exits 1. Reads only this machine.",
           "at_pins() {",
           `  [ -f "$lock" ] || die "${missingLock}" "sh .agents/siblings pin, then commit $lock."`,
           "  at_text=$(lock_text)",
@@ -2199,13 +2470,15 @@ function siblingsScript(repo, manifest) {
             "    return 0",
             "  fi",
             "  # Every status: with none named, depot lists queued and running runs alone.",
-            '  if ! ci_out=$("$ci_depot" ci run list --repo "$ci_repo" --sha "$2" --status queued --status running --status finished --status failed --status cancelled -n 1 --output json </dev/null 2>&1); then',
+            '  if ! ci_out=$("$ci_depot" ci run list --repo "$ci_repo" --sha "$2" --status queued --status running --status finished --status failed --status cancelled -n 50 --output json </dev/null 2>&1); then',
             "    ci_why=\"depot cannot list its CI runs: $(printf '%s\\n' \"$ci_out\" | sed -n 1p)\"",
             "    return 0",
             "  fi",
-            "  # One key and its value a line, whether depot prints its JSON over many lines or one: the first",
-            "  # status is the first run's, the latest.",
-            "  ci_out=$(printf '%s\\n' \"$ci_out\" | tr ',{}' '\\n\\n\\n')",
+            "  # Depot lists a run for each push, the latest first, and others on the same commit (a tag's push,",
+            "  # which runs mirror.yml alone, \`depot ci run\` on uncommitted work, a schedule) that publish no",
+            "  # bundle: CI's is the latest one a push of a branch started. Then one key and its value a line,",
+            "  # whether depot prints its JSON over many lines or one.",
+            "  ci_out=$(printf '%s\\n' \"$ci_out\" | awk 'BEGIN { RS = \"}\" } /\"ref\": *\"refs\\/heads\\// && /\"trigger\": *\"push\"/ { print; exit }' | tr ',{' '\\n\\n')",
             "  ci=$(printf '%s\\n' \"$ci_out\" | sed -n 's/^[[:space:]]*\"status\":[[:space:]]*\"\\([a-z_]*\\)\".*/\\1/p' | sed -n 1p)",
             "  ci_id=$(printf '%s\\n' \"$ci_out\" | sed -n 's/^[[:space:]]*\"run_id\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' | sed -n 1p)",
             '  [ -n "$ci" ] || ci=none',
@@ -2342,15 +2615,512 @@ function siblingsScript(repo, manifest) {
           "",
         ]
       : []),
+    ...workspaceShell(repo),
     'case "${1:-}" in',
     ...(reads ? ['  pin) shift; pin "$@" ;;', "  check) check ;;", "  status) status ;;", "  sync) sync_lock ;;", '  verify) shift; verify "$@" ;;', "  at-pins) at_pins ;;"] : []),
     ...(fetches ? ["  checkout) checkout ;;"] : []),
     ...(publishes ? ["  publish) publish ;;"] : []),
+    "  impact) impact ;;",
+    "  gate) gate ;;",
     "  -h | --help) sed -n '2,/^set -eu$/p' \"$0\" | sed -n 's/^# \\{0,1\\}//p' ;;",
     `  *) die "Usage: sh .agents/siblings ${usage}" ;;`,
     "esac",
     "",
   ].join("\n");
+}
+
+// scripts/lib/release.sh, in every public repository (`forge.mirrors`): what each one's release
+// script shares, so that every release reads its state the same way. Its steps take the state they
+// start from on Entire, on the mirror and in the clone, never from a file of their own, so a
+// release run again resumes where it stopped (baseline `release`).
+function releaseShell(repo) {
+  const name = path.basename(repo);
+  return String.raw`#!/usr/bin/env bash
+# ${GENERATED}
+#
+# What every release script shares (ai/workspace/baseline.json, \`release\`): whether CI passed on a
+# commit, where a tag stands on Entire and on the mirror, a tag's notes from CHANGELOG.md, the push
+# of a tag alone, the wait for the mirror, what already passed here on a commit, the lock gate
+# respects, and the credentials the macOS Keychain holds. Each step reads where it stands from the
+# remotes, the registries and the clone, so a release run again resumes where it stopped.
+#
+# Sourced, never executed, after lib/common.sh: . "$(dirname "$0")/lib/release.sh"
+# bash 3.2, because macOS still ships it as /bin/bash, and safe under \`set -euo pipefail\`.
+
+RELEASE_REPO=${sq(name)}
+RELEASE_KEY=${sq(repoKey(name))}
+# The read-only mirror on GitHub, which mirror.yml pushes every release tag to from Entire, then
+# makes its GitHub Release. RELEASE_MIRROR_URL names another, a stand-in for a test.
+RELEASE_MIRROR="$(printf '%s' "$(printenv RELEASE_MIRROR_URL || echo ${sq(mirrorUrl(name))})" | sed 's#/$##')"
+RELEASE_KEYCHAIN_SERVICE=${sq(baseline.release.keychainService)}
+
+# release_git_dir: the git directory every worktree of the clone shares, where a release keeps
+# what passed on a commit and its lock.
+release_git_dir() { git rev-parse --path-format=absolute --git-common-dir; }
+
+# release_refuse <text>: one refusal, with what to do; release_refused lists them all and stops.
+release_refusals=()
+release_refuse() { release_refusals+=("$1"); }
+release_refused() {
+  [ "${"$"}{#release_refusals[@]}" -gt 0 ] || return 0
+  {
+    echo ""
+    echo "${"$"}{PF_RED}${"$"}{PF_BOLD}✗ The release of $1 is refused.${"$"}{PF_RESET}"
+    for refusal in "${"$"}{release_refusals[@]}"; do
+      echo ""
+      echo "$refusal"
+    done
+    echo ""
+  } >&2
+  exit 1
+}
+
+# release_is_version <text>: MAJOR.MINOR.PATCH, each a number with no leading zero.
+release_is_version() { printf '%s\n' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; }
+
+# release_newer <a> <b>: whether version a comes after version b.
+release_newer() {
+  local a1 a2 a3 b1 b2 b3
+  IFS=. read -r a1 a2 a3 <<<"$1"
+  IFS=. read -r b1 b2 b3 <<<"$2"
+  [ "$a1" -gt "$b1" ] && return 0
+  [ "$a1" -lt "$b1" ] && return 1
+  [ "$a2" -gt "$b2" ] && return 0
+  [ "$a2" -lt "$b2" ] && return 1
+  [ "$a3" -gt "$b3" ]
+}
+
+# release_checks <remote> <version>: the refusals every release of a \`v<version>\` tag makes before
+# it does anything. The version is MAJOR.MINOR.PATCH; the tree is a clean clone on \`main\` at the
+# commit the remote's \`main\` is at, on which CI finished green; \`v<version>\` is absent, or already
+# on this commit where a release stopped after making it, here, on Entire and on the mirror; and
+# no \`v*\` tag of any of them names a version this one is not newer than. Sets $release_head.
+release_checks() {
+  local remote="$1" version="$2" tag="v$2" toplevel branch answer main entire_tag here_tag mirror_tag existing refusal
+  toplevel="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$toplevel" ] && [ "$(cd "$toplevel" && pwd -P)" = "$(pwd -P)" ] \
+    || die "$(pwd -P) is no git repository, so there is nothing to tag." "Release from a clone: entire repo clone /$RELEASE_KEY"
+  release_head="$(git rev-parse HEAD)"
+  release_is_version "$version" || release_refuse "\`$version\` is no release version: a release is MAJOR.MINOR.PATCH, each a number with no
+leading zero.
+
+  Fix: run the release with a version such as 0.2.0."
+  if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+    release_refuse "The working tree holds changes no commit holds, so the tag would name a commit that is
+not what CI passed.
+
+  Fix: commit or set them aside (git status lists them), then run the release again."
+  fi
+  branch="$(git symbolic-ref --quiet --short HEAD || true)"
+  [ "$branch" = main ] || release_refuse "The release stands on ${"$"}{branch:-no branch}, and a release tags what is on \`main\`.
+
+  Fix: check out \`main\` at the commit you mean to release, then run the release again."
+  if ! git remote get-url "$remote" >/dev/null 2>&1; then
+    release_refuse "No remote named \`$remote\`, the repository on Entire, so the tag would reach nobody.
+
+  Fix: git remote add $remote <the repository's address on Entire>, then run the release again."
+  elif ! answer="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$remote" refs/heads/main 'refs/tags/v*' 2>&1)"; then
+    release_refuse "Asking \`$remote\` for its main and its tags failed: $answer
+
+  Fix: reach it, then run the release again."
+  else
+    main="$(printf '%s\n' "$answer" | awk '$2 == "refs/heads/main" { print $1 }')"
+    [ "$main" = "$release_head" ] || release_refuse "This commit ($(printf '%s' "$release_head" | cut -c1-12)) is not the one \`$remote\`'s main is at ($(printf '%s' "${"$"}{main:-none}" | cut -c1-12)).
+
+  Fix: push main, or check out the commit \`$remote\` holds, then run the release again."
+    entire_tag="$(printf '%s\n' "$answer" | awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }')"
+    here_tag="$(git rev-parse -q --verify "refs/tags/$tag" 2>/dev/null || true)"
+    if [ -n "$entire_tag" ] && [ -z "$here_tag" ] && [ "$(printf '%s\n' "$answer" | awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }')" = "$release_head" ]; then
+      release_refuse "\`$remote\` holds $tag on this commit, and this clone does not: a release that stopped here, or ran from another clone.
+
+  Fix: git fetch $remote refs/tags/$tag:refs/tags/$tag, then run the release again: it goes on from there."
+    elif [ -n "$entire_tag" ] && [ "$entire_tag" != "$here_tag" ]; then
+      release_refuse "\`$remote\` holds $tag at another object than this clone, so $version was released from elsewhere.
+
+  Fix: release a version past $version."
+    fi
+    if [ -n "$here_tag" ] && [ "$(git rev-parse "$tag^{commit}")" != "$release_head" ]; then
+      release_refuse "$tag is tagged here on $(git rev-parse --short=12 "$tag^{commit}"), not on this commit.
+
+  Fix: release a version past $version."
+    fi
+    # The mirror holds only what mirror.yml pushed from Entire, and never moves a tag: one it holds
+    # that Entire does not, or at another object, would stop the release after its push.
+    mirror_tag="$(release_remote_tag "$RELEASE_MIRROR" "$tag")"
+    if [ -n "$mirror_tag" ] && [ "$mirror_tag" != "$entire_tag" ]; then
+      release_refuse "The mirror, $RELEASE_MIRROR, holds $tag at ${"$"}{mirror_tag:0:12}, which \`$remote\` does not, and mirror.yml never moves a tag.
+
+  Fix: compare them (git ls-remote $RELEASE_MIRROR refs/tags/$tag), then release a version past $version."
+    fi
+    if release_is_version "$version"; then
+      for existing in $( { git tag --list 'v*'; printf '%s\n' "$answer" | sed -n 's|.*refs/tags/||p'; GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs "$RELEASE_MIRROR" 2>/dev/null | sed -n 's|.*refs/tags/||p'; } | sed -n 's/^v//p' | sort -u); do
+        release_is_version "$existing" || continue
+        if [ "$existing" != "$version" ] && ! release_newer "$version" "$existing"; then
+          release_refuse "v$existing is tagged already, and $version is not newer, so the release would go behind it.
+
+  Fix: release a version past $existing."
+          break
+        fi
+      done
+    fi
+  fi
+  refusal="$(release_ci_refusal "$release_head")"
+  [ -z "$refusal" ] || release_refuse "$refusal"
+}
+
+# release_by_a_person: a release is a person's, so an agent's shell is refused, whatever terminal it
+# was given (\`script\` gives one to anything): Claude Code sets CLAUDECODE in every shell it starts.
+release_by_a_person() {
+  [ -z "${"$"}{CLAUDECODE:-}" ] || die "This shell is an agent's (CLAUDECODE is set), and a release is a person's." "Run it yourself, from your own terminal."
+}
+
+# release_confirm <what> <yes>: asks before the release does anything, unless <yes> is 1. Never in
+# an agent's shell, with --yes or without.
+release_confirm() {
+  local answer
+  release_by_a_person
+  [ "$2" -eq 1 ] && return 0
+  [ -t 0 ] || die "The release asks before it does anything, and nothing can answer here." "Run it from a terminal, or pass --yes once you have read what it does."
+  printf 'Release %s? [y/N] ' "$1"
+  read -r answer
+  case "$answer" in
+    y | Y | yes | Yes) ;;
+    *) die "The release of $1 was not made: nothing was tagged, pushed or published." ;;
+  esac
+}
+
+# release_ci <commit>: the status of this repository's latest CI run on <commit>, as Depot lists
+# it, in $release_ci: finished, failed, cancelled, queued or running; none where its CI never ran
+# there; unknown where depot cannot say, and $release_ci_why says why. $release_ci_id is the run.
+release_ci() {
+  release_ci=unknown
+  release_ci_id=""
+  release_ci_why=""
+  local depot out
+  depot="$(command -v depot 2>/dev/null || mise which depot 2>/dev/null || true)"
+  if [ -z "$depot" ]; then
+    release_ci_why="depot is not installed (mise.toml pins it: mise install)"
+    return 0
+  fi
+  # Every status: with none named, depot lists queued and running runs alone.
+  if ! out="$("$depot" ci run list --repo "$RELEASE_KEY" --sha "$1" --status queued --status running --status finished --status failed --status cancelled -n 50 --output json </dev/null 2>&1)"; then
+    release_ci_why="depot cannot list the CI runs: $(printf '%s\n' "$out" | sed -n 1p)"
+    return 0
+  fi
+  # Depot lists a run for each push, the latest first, and others on the same commit: a tag pushed
+  # there (mirror.yml alone), \`depot ci run\` on uncommitted work, a schedule. CI's is the latest
+  # one a push of a branch started.
+  out="$(printf '%s\n' "$out" | awk 'BEGIN { RS = "}" } /"ref": *"refs\/heads\// && /"trigger": *"push"/ { print; exit }' | tr ',{' '\n\n')"
+  release_ci="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"status":[[:space:]]*"\([a-z_]*\)".*/\1/p' | sed -n 1p)"
+  release_ci_id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"run_id":[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n 1p)"
+  [ -n "$release_ci" ] || release_ci=none
+}
+
+# release_ci_refusal <commit>: what stands in the way where CI did not finish green on <commit>,
+# and what to do; nothing where it did.
+release_ci_refusal() {
+  local short
+  short="$(printf '%s' "$1" | cut -c1-12)"
+  release_ci "$1"
+  case "$release_ci" in
+    finished) ;;
+    queued | running)
+      printf '%s\n' "CI is $release_ci on $short (run $release_ci_id), and a release tags only a commit CI passed.
+
+  Fix: wait for it (depot ci run list --repo $RELEASE_KEY --sha $1), then run the release again."
+      ;;
+    failed | cancelled)
+      printf '%s\n' "CI $release_ci on $short (run $release_ci_id), and a release tags only a commit CI passed.
+
+  Fix: read it (depot ci logs $release_ci_id), fix what it reports in a commit of its own, push it,
+  then run the release again."
+      ;;
+    none)
+      printf '%s\n' "CI never ran on $short, and a release tags only a commit CI passed.
+
+  Fix: push main, which runs CI, wait for it to pass, then run the release again."
+      ;;
+    *)
+      printf '%s\n' "Whether CI passed on $short is not known: $release_ci_why.
+
+  Fix: make depot answer (depot login), then run the release again."
+      ;;
+  esac
+}
+
+# release_remote_tag <remote or address> <tag>: the object it lists for the tag, nothing where it
+# lists none or cannot be asked. An address asked over https never prompts for a login.
+release_remote_tag() {
+  GIT_TERMINAL_PROMPT=0 git ls-remote "$1" "refs/tags/$2" 2>/dev/null | awk 'NR == 1 { print $1 }' || true
+}
+
+# release_notes <changelog> <version>: the text of the version's section, headed
+# "## [<version>]" or "## [v<version>]", without its heading and its blank lines at either end.
+release_notes() {
+  awk -v version="$2" '
+    BEGIN { gsub(/\./, "\\.", version); heading = "^## \\[v?" version "\\]( |$)" }
+    $0 ~ heading { inside = 1; next }
+    inside && /^## \[/ { exit }
+    inside { lines[++n] = $0 }
+    END {
+      first = 1
+      while (first <= n && lines[first] ~ /^[[:space:]]*$/) first++
+      last = n
+      while (last >= first && lines[last] ~ /^[[:space:]]*$/) last--
+      for (i = first; i <= last; i++) print lines[i]
+    }
+  ' "$1"
+}
+
+# release_dated <changelog> <version>: whether the changelog holds the version's dated section,
+# "## [<version>] - YYYY-MM-DD", as \`mise run version\` writes it.
+release_dated() {
+  awk -v version="$2" '
+    BEGIN { gsub(/\./, "\\.", version); heading = "^## \\[v?" version "\\] - [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][[:space:]]*$"; missing = 1 }
+    $0 ~ heading { missing = 0; exit }
+    END { exit missing }
+  ' "$1"
+}
+
+# release_date_unreleased <changelog> <version>: the changelog with its \`## [Unreleased]\` notes
+# moved under "## [<version>] - <today>", an empty \`## [Unreleased]\` left above them, on standard
+# output. The changelog as it is where it holds the dated section already.
+release_date_unreleased() {
+  if release_dated "$1" "$2"; then
+    cat "$1"
+    return 0
+  fi
+  awk -v version="$2" -v date="$(date -u +%Y-%m-%d)" '
+    function emit(more,   first, last, i) {
+      first = 1
+      while (first <= n && lines[first] ~ /^[[:space:]]*$/) first++
+      last = n
+      while (last >= first && lines[last] ~ /^[[:space:]]*$/) last--
+      print ""
+      print "## [" version "] - " date
+      print ""
+      for (i = first; i <= last; i++) print lines[i]
+      if (more) print ""
+    }
+    /^## \[Unreleased\][[:space:]]*$/ { print; inside = 1; next }
+    inside && /^## \[/ { emit(1); inside = 0 }
+    inside { lines[++n] = $0; next }
+    { print }
+    END { if (inside) emit(0) }
+  ' "$1"
+}
+
+# release_tag <tag> <title> <notes file>: the annotated tag on HEAD, its message the title, a blank
+# line and the notes (the version's CHANGELOG.md section, as release_notes reads it), kept verbatim:
+# \`git tag\` drops each line that starts with # otherwise. mirror.yml makes the tag's GitHub
+# Release from that message past its first line. A tag already here is kept where it names HEAD,
+# and refused where it does not.
+release_tag() {
+  local at
+  if at="$(git rev-parse -q --verify "refs/tags/$1^{commit}" 2>/dev/null)"; then
+    [ "$at" = "$(git rev-parse HEAD)" ] || die "$1 is tagged here on $(printf '%s' "$at" | cut -c1-12), and the release is of $(git rev-parse --short=12 HEAD)." \
+      "Where that tag reached no remote, delete it here (git tag -d $1), then run the release again."
+    ok "$1 is tagged here already, on this commit."
+    return 0
+  fi
+  { printf '%s\n\n' "$2"; cat "$3"; } | git tag --annotate --cleanup=verbatim "$1" --file=-
+  ok "Tagged $1 on $(git rev-parse --short=12 HEAD)."
+}
+
+# release_push_tag <remote> <tag>: the tag alone, pushed to Entire where it is not there yet. One
+# Entire holds at another object is refused: a released tag is never moved.
+release_push_tag() {
+  local there here
+  here="$(git rev-parse "refs/tags/$2")"
+  there="$(release_remote_tag "$1" "$2")"
+  if [ "$there" = "$here" ]; then
+    ok "$1 holds $2 already."
+    return 0
+  fi
+  [ -z "$there" ] || die "$1 holds $2 at another object than the tag here, and a released tag is never moved." \
+    "Compare them (git ls-remote $1 refs/tags/$2), then release a version past this one."
+  git push "$1" "refs/tags/$2" || die "Pushing $2 to $1 failed: the tag is made here alone." \
+    "Once $1 is reachable, run the release again: it pushes the tag and goes on."
+  ok "Pushed $2 to $1."
+}
+
+# release_wait_mirror <tag>: waits until the mirror lists the tag as it is here, mirror.yml pushing
+# it there from Entire: RELEASE_WAIT_SECONDS at most (600), asking every RELEASE_POLL_SECONDS (15).
+release_wait_mirror() {
+  local made listed waited=0 limit="${"$"}{RELEASE_WAIT_SECONDS:-600}" poll="${"$"}{RELEASE_POLL_SECONDS:-15}"
+  made="$(git rev-parse "refs/tags/$1")"
+  info "Waiting for the mirror, $RELEASE_MIRROR, to list $1: mirror.yml pushes it there from Entire, then makes its GitHub Release."
+  while :; do
+    listed="$(release_remote_tag "$RELEASE_MIRROR" "$1")"
+    if [ -n "$listed" ]; then
+      [ "$listed" = "$made" ] || die "The mirror, $RELEASE_MIRROR, lists $1 at another object than the tag here, and mirror.yml never moves a tag." \
+        "Read its last runs: depot ci run list --repo $RELEASE_KEY"
+      ok "The mirror lists $1."
+      release_wait_github_release "$1"
+      return 0
+    fi
+    [ "$waited" -lt "$limit" ] || break
+    sleep "$poll"
+    # A poll of 0 (a test's) still counts a second, so the wait ends.
+    waited=$((waited + (poll > 0 ? poll : 1)))
+  done
+  die "The mirror, $RELEASE_MIRROR, does not list $1 after $waited seconds; the tag is on Entire." \
+    "mirror.yml pushes it there: depot ci run list --repo $RELEASE_KEY shows its runs, and depot ci logs <run> the one for $1." \
+    "Once it has run, run the release again: it finds the tag on Entire and waits for the mirror alone."
+}
+
+# release_wait_github_release <tag>: waits until GitHub lists the tag's Release, which mirror.yml
+# makes once the tag is on the mirror, asking its public API every 20 seconds, five minutes at most.
+# A mirror that is no GitHub repository (a test's stand-in) has none to wait for.
+release_wait_github_release() {
+  local api waited=0
+  case "$RELEASE_MIRROR" in https://github.com/*) ;; *) return 0 ;; esac
+  command -v curl >/dev/null 2>&1 || { warn "curl is not on PATH, so whether GitHub made the Release of $1 is not checked."; return 0; }
+  api="https://api.github.com/repos/${"$"}{RELEASE_MIRROR#https://github.com/}/releases/tags/$1"
+  while ! curl -fsS -o /dev/null "$api" 2>/dev/null; do
+    [ "$waited" -lt 300 ] || die "GitHub lists no Release of $1 after five minutes, though the mirror holds the tag." \
+      "mirror.yml makes it: depot ci run list --repo $RELEASE_KEY shows its runs; MIRROR_GITHUB_TOKEN may have expired or lack the repository." \
+      "Once it has run, run the release again: it finds everything else done and waits for the Release alone."
+    sleep 20
+    waited=$((waited + 20))
+  done
+  ok "GitHub has the Release of $1: $RELEASE_MIRROR/releases/tag/$1"
+}
+
+# release_ran <step> <commit>: whether <step> passed here on <commit>, as release_record wrote it,
+# so a release run again does not run its longest suites twice on one commit.
+release_ran() { [ -f "$(release_git_dir)/mountaya/release/$1-$2" ]; }
+release_record() {
+  mkdir -p "$(release_git_dir)/mountaya/release"
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$(release_git_dir)/mountaya/release/$1-$2"
+}
+
+# release_lock: held while the release runs. gate (.agents/siblings) stops on it, since its suites
+# and a release's compete for the same machine. It is made in one step, so two releases started at
+# once cannot both take it, and a lock whose process is gone is taken over.
+release_lock() {
+  local lock pid tries=0
+  release_by_a_person
+  lock="$(release_git_dir)/mountaya/release.lock"
+  mkdir -p "$(dirname "$lock")"
+  while ! (set -C && printf 'pid=%s\nrelease=%s\n' "$$" "$RELEASE_REPO" >"$lock") 2>/dev/null; do
+    pid="$(sed -n 's/^pid=//p' "$lock" 2>/dev/null || true)"
+    if [ -n "$pid" ] && [ "$pid" != "$$" ] && kill -0 "$pid" 2>/dev/null; then
+      die "Another release of $RELEASE_REPO is running (process $pid)." "Let it finish, then run this one again."
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 3 ] || die "$lock cannot be made." "Check that $(dirname "$lock") is writable, then run the release again."
+    rm -f "$lock"
+  done
+  RELEASE_LOCK="$lock"
+  trap 'rm -f "$RELEASE_LOCK"' EXIT
+}
+
+# release_keychain <NAME>: the value the Keychain keeps for NAME, nothing where it keeps none. A
+# value release_secret kept is base64, "b64*<n>:" then its first chunk, the rest in NAME.2 to
+# NAME.<n>: security reads a command a line, 4096 bytes at most. Any other is taken as it is.
+release_keychain() {
+  local first rest="" count index=2 chunk
+  command -v security >/dev/null 2>&1 || return 0
+  first="$(security find-generic-password -s "$RELEASE_KEYCHAIN_SERVICE" -a "$1" -w 2>/dev/null)" || return 0
+  case "$first" in
+    'b64*'*:*)
+      count="${"$"}{first#b64\*}"
+      count="${"$"}{count%%:*}"
+      rest="${"$"}{first#*:}"
+      while [ "$index" -le "$count" ]; do
+        chunk="$(security find-generic-password -s "$RELEASE_KEYCHAIN_SERVICE" -a "$1.$index" -w 2>/dev/null)" || return 0
+        rest="$rest$chunk"
+        index=$((index + 1))
+      done
+      printf '%s' "$rest" | base64 -d 2>/dev/null || printf '%s' "$rest" | base64 -D
+      ;;
+    *) printf '%s' "$first" ;;
+  esac
+}
+
+# release_keep <NAME> <value>: the value kept in the Keychain, as release_keychain reads it. security
+# reads its commands from standard input here, so the value never stands on a command line.
+release_keep() {
+  local encoded count index=1 account prefix
+  encoded="$(printf '%s' "$2" | base64 | tr -d '\n')"
+  count=$(((${"$"}{#encoded} + 2999) / 3000))
+  {
+    while [ "$index" -le "$count" ]; do
+      if [ "$index" -eq 1 ]; then account="$1" prefix="b64*$count:"; else account="$1.$index" prefix=""; fi
+      printf 'add-generic-password -U -s %s -a %s -w %s%s\n' "$RELEASE_KEYCHAIN_SERVICE" "$account" "$prefix" "$(printf '%s' "$encoded" | cut -c "$(((index - 1) * 3000 + 1))-$((index * 3000))")"
+      index=$((index + 1))
+    done
+  } | security -i >/dev/null 2>&1
+}
+
+# release_forget_hint <NAME>: the command that forgets what the Keychain keeps for NAME, chunks included.
+release_forget_hint() {
+  printf 'for account in %s %s.2 %s.3 %s.4; do security delete-generic-password -s %s -a "$account"; done' "$1" "$1" "$1" "$1" "$RELEASE_KEYCHAIN_SERVICE"
+}
+
+# release_secret <NAME> <what it is> [<check> [multiline]]: exports NAME, from the environment, else
+# the macOS Keychain (service $RELEASE_KEYCHAIN_SERVICE, account NAME), else asked for with the input
+# hidden where a terminal is attached. A multiline value is an armored key, read whole, through its
+# "-----END ... -----" line, whatever blank lines it holds. <check>, a function given the value,
+# says whether it works, and prints why where it does not. A value asked for that works is offered
+# to be kept in the Keychain. Nothing is written to a file, and the value never stands on a command
+# line.
+release_secret() {
+  local name="$1" what="$2" check="${"$"}{3:-}" multiline="${"$"}{4:-}" value="" from=environment line
+  value="$(printenv "$name" || true)"
+  if [ -z "$value" ]; then
+    value="$(release_keychain "$name")"
+    [ -z "$value" ] || from=Keychain
+  fi
+  if [ -z "$value" ]; then
+    [ -t 0 ] || die "$name, $what, is in neither the environment nor the Keychain, and nothing can ask for it here." \
+      "Run the release from a terminal: it asks for it, and offers to keep it in the Keychain."
+    if [ -n "$multiline" ]; then
+      printf '%s, %s (paste it whole: it ends at its -----END line): ' "$name" "$what" >&2
+    else
+      printf '%s, %s: ' "$name" "$what" >&2
+    fi
+    # Echo comes back however the prompt ends, Ctrl-C included.
+    trap 'stty echo; exit 130' INT TERM
+    stty -echo
+    if [ -n "$multiline" ]; then
+      while IFS= read -r line; do
+        value="$value$line
+"
+        case "$line" in -----END*-----) break ;; esac
+      done
+    else
+      IFS= read -r value || true
+    fi
+    stty echo
+    trap - INT TERM
+    printf '\n' >&2
+    [ -n "$value" ] || die "No value was given for $name, $what." "Run the release again, and give it."
+    from=prompt
+  fi
+  if [ -n "$check" ] && ! "$check" "$value"; then
+    if [ "$from" = Keychain ]; then
+      die "$name, $what, from the Keychain, does not work: the line above says why." \
+        "Forget it ($(release_forget_hint "$name")), then run the release again, which asks for it."
+    fi
+    die "$name, $what, from the $from, does not work: the line above says why." "Run the release again with the right value."
+  fi
+  export "$name=$value"
+  if [ "$from" = prompt ] && command -v security >/dev/null 2>&1; then
+    printf 'Keep %s in the Keychain (%s), so the next release need not ask? [y/N] ' "$name" "$RELEASE_KEYCHAIN_SERVICE" >&2
+    read -r line || line=""
+    case "$line" in
+      y | Y | yes | Yes)
+        if release_keep "$name" "$value"; then ok "Kept $name in the Keychain."; else warn "The Keychain did not keep $name: the next release asks for it again."; fi
+        ;;
+    esac
+  fi
+}
+`
+    .split("\n")
+    // A backquote is escaped in the template; a comment needs no escape, a double-quoted message does.
+    .map((line) => (/^\s*#/.test(line) ? line.replaceAll("\\`", "`") : line));
 }
 
 // The output and tool checks every shell script shares. Deploy logic stays in each
@@ -2579,7 +3349,8 @@ function githooks(repo, manifest) {
   files[".depot/workflows/ci.yml"] = tasks.ci && manifest.runner !== "none" ? ciWorkflow(repo, manifest, tasks) : null;
   // The read-only GitHub mirror, in a repository the baseline mirrors and in no other.
   files[".depot/workflows/mirror.yml"] = mirrored(repo) ? mirrorWorkflow(repo, manifest) : null;
-  files[".agents/siblings"] = (manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? siblingsScript(repo, manifest) : null;
+  // Every repository has one: impact and gate read the workspace from any of them.
+  files[".agents/siblings"] = siblingsScript(repo, manifest);
   // A sibling on Entire reaches CI only as the bundle its own CI publishes.
   for (const name of siblingsOnEntire(manifest).filter((sibling) => !baseline.siblings.published.includes(sibling))) {
     problem(repo, `${name} is a sibling on Entire, and its CI publishes no bundle for CI here to fetch: add it to \`siblings.published\` in ai/workspace/baseline.json, then render ${name}`);
@@ -2919,21 +3690,30 @@ function trackedFiles(repo) {
 }
 
 // A decision record says what was true when it was made, so a superseded one keeps
-// the addresses it named.
+// the GitHub addresses it named. A link to Entire is refused there too: no reader can open it.
 const DECISION_RECORD = /(^|\/)adrs?\//;
 
 function checkForge(repo) {
   for (const relative of trackedFiles(repo)) {
-    if (DECISION_RECORD.test(relative)) continue;
     const file = path.join(repo, relative);
     const stat = fs.statSync(file, { throwIfNoEntry: false });
     if (!stat?.isFile() || stat.size > 4 * 1024 * 1024) continue;
     const content = fs.readFileSync(file);
     if (content.subarray(0, 8000).includes(0)) continue;
+    const decision = DECISION_RECORD.test(relative);
     content
       .toString("utf8")
       .split("\n")
       .forEach((line, index) => {
+        // Entire's repositories are private, so a link to one of its pages opens for its members
+        // alone, whoever reads the file: a decision record is no exception.
+        if (ENTIRE_LINK.test(line)) {
+          problem(
+            repo,
+            `${path.normalize(relative)}:${index + 1} links a page on Entire, which only the repository's members can open: name a public repository by its address on GitHub (${readerAddress("ai")}, for one), and a private one by its clone command (\`${cloneCommand("platform")}\`) or its key (${repoKey("platform")})`,
+          );
+        }
+        if (decision) return;
         for (const [match, organisation, raw] of line.matchAll(githubAddresses())) {
           const name = raw.replace(/\.git$/, "").replace(/\.$/, "");
           // Without the full stop of a sentence that ends on it.
@@ -2946,7 +3726,7 @@ function checkForge(repo) {
             }
             continue;
           }
-          problem(repo, `${at} names ${address}: the repository lives at ${forgeUrl(name)} (clone it with \`${cloneCommand(name)}\`)`);
+          problem(repo, `${at} names ${address}: the repository lives on Entire, as ${repoKey(name)} (clone it with \`${cloneCommand(name)}\`)`);
         }
       });
   }
@@ -3055,6 +3835,12 @@ function checkScripts(repo, manifest, { standalone: isStandaloneRepo = false } =
 // Every repository with a gate answers to `mise run lint`, the first half of `ci:quick`.
 function checkTasks(repo) {
   if (gateTasks(repo).ci && !miseTasks(repo).has("lint")) problem(repo, "mise.toml has no `lint` task: the shared names are lint, test, build and format, wherever they apply");
+  // A public repository releases from the hub's \`mise run release\`, which runs the same tasks in each.
+  if (mirrored(repo)) {
+    for (const task of baseline.release.tasks.filter((name) => !miseTasks(repo).has(name))) {
+      problem(repo, `mise.toml has no \`${task}\` task, and every public repository releases through \`version\` and \`release\` (ai/workspace/baseline.json \`release\`)`);
+    }
+  }
 }
 
 // What every private repository's manifest says a public one may not name. Read from the private
@@ -3094,6 +3880,10 @@ function commonScripts(repo) {
   const dir = path.join(repo, "scripts");
   const has = exists(dir) && fs.readdirSync(dir).some((name) => name.endsWith(".sh"));
   if (has) emit(repo, "scripts/lib/common.sh", commonShell());
+  // What the release scripts of a public repository share, beside the helpers every script does.
+  const release = "scripts/lib/release.sh";
+  if (has && mirrored(repo)) emit(repo, release, releaseShell(repo).join("\n"));
+  else if (exists(path.join(repo, release)) && isGenerated(fs.readFileSync(path.join(repo, release), "utf8"))) remove(repo, release);
 }
 
 // --- Run ---------------------------------------------------------------------------------

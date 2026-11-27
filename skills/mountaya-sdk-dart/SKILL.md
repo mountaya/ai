@@ -167,4 +167,4 @@ These rules protect the user's organization: its quota, its bill and its data. T
 - Tile API: https://docs.mountaya.com/en/apis/tiles/
 - Webhooks: https://docs.mountaya.com/en/webhooks/
 - Product page: https://www.mountaya.com/en/platform/sdks/
-- The versioned contract every SDK is written against: https://entire.com/et/mountaya/schemas
+- The versioned contract every SDK is written against: https://github.com/mountaya/schemas

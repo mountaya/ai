@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "mountaya-typescript",
   "displayName": "Mountaya TypeScript",
-  "version": "1.5.0",
-  "description": "TypeScript conventions shared across Mountaya's TypeScript repositories: the Google TypeScript style guide as Mountaya applies it, and helix.ts library discipline.",
+  "version": "1.6.0",
+  "description": "TypeScript conventions shared across Mountaya's TypeScript repositories: Mountaya's own, and the Google TypeScript style guide as Mountaya applies it.",
   "author": {
     "name": "Mountaya",
     "url": "https://www.mountaya.com"
@@ -14,8 +14,7 @@
     "typescript",
     "biome",
     "conventions",
-    "style-guide",
-    "helix"
+    "style-guide"
   ],
-  "repository": "https://entire.com/et/mountaya/ai"
+  "repository": "https://github.com/mountaya/ai"
 }

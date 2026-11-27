@@ -38,8 +38,9 @@ const dirs = (...parts) =>
 
 const version = read("VERSION").trim();
 const product = readJson("workspace/product.json");
-// Every manifest names this repository where it lives: on Entire, beside every other one.
-const repository = `${readJson("workspace/baseline.json").forge.web}/ai`;
+// Every manifest names this repository by its public mirror on GitHub, which a reader of a plugin
+// can open: its source lives on Entire, whose pages open for its members alone.
+const repository = `${readJson("workspace/baseline.json").forge.githubWeb}/ai`;
 const mountaya = readJson("mcp/servers.json").servers.mountaya;
 const drift = [];
 const malformed = [];

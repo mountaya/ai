@@ -18,5 +18,10 @@
   },
   "setup": [
     "npm ci"
-  ]
+  ],
+  "mirror": {
+    "tags": [
+      "v*"
+    ]
+  }
 }

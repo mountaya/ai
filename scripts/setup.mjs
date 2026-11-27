@@ -277,10 +277,36 @@ steps.push({
   },
   command: () => `entire brain setup ${BACKFILL ? "" : "--no-backfill --no-daemon "}${JSON.stringify(repo)}`,
 });
+// The checkouts the mountaya Brain workspace holds, as Brain records them. `workspace list` prints
+// each workspace's name and its count alone, so it cannot say whether this one is among them.
+function workspaceMembers() {
+  const root = process.env.ENTIRE_PLUGIN_DIR ?? path.join(process.env.XDG_DATA_HOME ?? path.join(process.env.HOME ?? "", ".local/share"), "entire/plugins");
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, "data/brain/workspaces/mountaya/workspace.json"), "utf8")).repos ?? [];
+  } catch {
+    return [];
+  }
+}
+// Entire pushes a repository's sessions with its commits, and a clone with no origin on Entire has
+// nowhere to push either. Creating the repository is the person's, so this step only says how.
+if (git) {
+  steps.push({
+    title: "This repository's origin on Entire",
+    required: true,
+    check: () => {
+      const url = read("git", ["remote", "get-url", "origin"]).trim();
+      if (/\/et\/[\w.-]+\/[\w.-]+/.test(url)) return { ok: true, detail: "" };
+      return {
+        ok: false,
+        detail: `${/^[\w+.-]+:\/\/|@/.test(url) ? `origin is ${url}` : "no origin"}: create the repository with \`entire repo create ${name} --project ${path.basename(baseline.forge.project)}\`, then make it this clone's origin (\`entire repo remote add\`)`,
+      };
+    },
+  });
+}
 steps.push({
   title: "This repository in the mountaya Brain workspace",
   required: true,
-  check: () => (workspaces().includes(repo) ? { ok: true, detail: "" } : { ok: false, detail: "not in it" }),
+  check: () => (workspaceMembers().some((member) => member.local_path_hint === repo) ? { ok: true, detail: "" } : { ok: false, detail: "not in it" }),
   command: () =>
     `${/"mountaya"|\bmountaya\b/.test(workspaces()) ? "" : "entire brain workspace create mountaya && "}entire brain workspace add mountaya ${JSON.stringify(repo)}`,
 });

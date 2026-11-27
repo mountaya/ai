@@ -108,4 +108,4 @@ These rules protect the user's organization: its quota, its bill and its data. T
 - Analysis: https://docs.mountaya.com/en/apis/data/analysis/
 - Terrain: https://docs.mountaya.com/en/apis/data/terrain/
 - Schema explorer: https://docs.mountaya.com/en/apis/data/explorer/
-- The schema source: https://entire.com/et/mountaya/schemas (`graphql/data/`)
+- The schema source: https://github.com/mountaya/schemas (`graphql/data/`)

@@ -1,6 +1,6 @@
 # Requests and answers on the Map Studio API
 
-Read this before writing through the Map Studio API, before sending a write again, and before paging a listing. These rules hold on every operation, so no operation repeats them. They are a snapshot of contract `v0.7.0` taken 2026-10, set out in the contract's introduction under "Requests and answers" and "Pagination" at https://entire.com/et/mountaya/schemas, and per operation at https://docs.mountaya.com/en/apis/map-studio/reference/.
+Read this before writing through the Map Studio API, before sending a write again, and before paging a listing. These rules hold on every operation, so no operation repeats them. They are a snapshot of contract `v0.7.0` taken 2026-10, set out in the contract's introduction under "Requests and answers" and "Pagination" at https://github.com/mountaya/schemas, and per operation at https://docs.mountaya.com/en/apis/map-studio/reference/.
 
 ## Contents
 
@@ -117,7 +117,7 @@ Code or memory written for v0.6.0 calls what no longer exists. Nothing is kept f
 | `OrganizationMember.id` | `user_id` |
 | `idempotency_key` in the body of `postAgentRun` | The `Idempotency-Key` header |
 
-The contract's changelog names every change: `CHANGELOG.md` at https://entire.com/et/mountaya/schemas.
+The contract's changelog names every change: `CHANGELOG.md` at https://github.com/mountaya/schemas.
 
 ## Traps to avoid
 

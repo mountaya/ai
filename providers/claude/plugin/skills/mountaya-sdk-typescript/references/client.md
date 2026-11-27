@@ -370,7 +370,7 @@ export const App = ({ children }: { children: ReactNode }) => (
 - Reading `result.data` on a Data API call, or `result.name` on a Map Studio call.
 - Calling `new Date(itinerary.updated_at)`. It is already a `Date`.
 - Mixing versions of the `@mountaya/*` packages. Peers are pinned exactly and the install fails with `ERESOLVE`.
-- Hand-editing a `*.gen.ts`. The wire surface comes from https://entire.com/et/mountaya/schemas.
+- Hand-editing a `*.gen.ts`. The wire surface comes from https://github.com/mountaya/schemas.
 - Reading the class of a `402` as the reason. Every 402 is a `MountayaBillingError` whatever it refused for: read the message, and the `mountaya-auth` skill for what each fact means.
 - Answering a `402` in code: a retry, a redirect, a payment form. Show the message, which says where the organization resolves it.
 - Reading only `error.code` where any entry may carry the code you look for. `code` is the first entry's: ask `error.hasCode(...)`, and keep a `default` in a `switch` on an `ErrorCode`, since the set is open.

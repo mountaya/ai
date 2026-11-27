@@ -129,4 +129,4 @@ These rules protect the user's organization: its quota, its bill and its data. T
 - Errors, refusal order and retries: https://docs.mountaya.com/en/apis/conventions/errors/
 - Core concepts (hosts, coordinates, activities, units): https://docs.mountaya.com/en/concepts/
 - Map Studio API reference, including `POST /v1/sessions`: https://docs.mountaya.com/en/apis/map-studio/reference/
-- The versioned contract every surface is generated from: https://entire.com/et/mountaya/schemas
+- The versioned contract every surface is generated from: https://github.com/mountaya/schemas

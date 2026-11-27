@@ -35,9 +35,11 @@ export const ENTIRE_AGENTS = { "claude-code": ".claude/settings.json", codex: ".
 export const HOOK_MARK = "mountaya-ai git hook";
 
 // Where a repository lives. Every Mountaya repository is on Entire, but the
-// open-source libraries the baseline keeps on GitHub. A mirror (`forge.mirrors`)
-// lives on Entire too: GitHub holds a read-only copy a package manager installs from.
+// open-source libraries the baseline keeps on GitHub. A mirror (`forge.mirrors`), a public
+// repository, lives on Entire too: GitHub holds a read-only copy that readers open and a
+// package manager installs from.
 export const onGithub = (name) => baseline.forge.github.includes(name);
+export const isMirrored = (name) => baseline.forge.mirrors.includes(name);
 // The GitHub organisation, and the name it had before it was renamed (`forge.githubFormer`), which
 // GitHub redirects only until another account takes it.
 const organisation = (web) => new URL(web).pathname.replace(/^\/+|\/+$/g, "");
@@ -46,7 +48,14 @@ export const GITHUB_FORMER_ORG = organisation(baseline.forge.githubFormer);
 // A GitHub address under either name: `https://github.com/<organisation>/<repo>` or
 // `git@github.com:<organisation>/<repo>`. Groups: the organisation, then the repository.
 export const githubAddresses = () => new RegExp(`(?:https?://github\\.com/|git@github\\.com:)(${GITHUB_ORG}|${GITHUB_FORMER_ORG})/([\\w.-]+)`, "g");
-export const forgeUrl = (name) => (onGithub(name) ? `${baseline.forge.githubWeb}/${name}` : `${baseline.forge.web}/${name}`);
+// A repository's key on Entire, `<project>/<repo>`: what `entire` and `depot ci run list --repo` take.
+export const repoKey = (name) => `${baseline.forge.project}/${name}`;
+// How a committed file names a repository for its readers. Entire's pages open for its members
+// alone, so no file links one: a public repository is named by its address on GitHub, where it
+// lives or is mirrored, and a private one by its key.
+export const readerAddress = (name) => (onGithub(name) || isMirrored(name) ? `${baseline.forge.githubWeb}/${name}` : repoKey(name));
+// A link to a page on Entire, which only a member of the repository can open.
+export const ENTIRE_LINK = /entire\.com\/et\//;
 export const cloneCommand = (name) => (onGithub(name) ? `git clone ${baseline.forge.githubWeb}/${name}.git` : `${baseline.forge.clone}/${name}`);
 
 // The manifest of a repository: its own file, or a standalone repository's entry here.

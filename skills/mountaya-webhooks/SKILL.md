@@ -92,4 +92,4 @@ These rules protect the user's organization: its quota, its bill and its data. T
 - The envelope every event shares: https://docs.mountaya.com/en/webhooks/#envelope
 - The event reference, one page per family, each event with its payload and the task that records it: https://docs.mountaya.com/en/webhooks/events/itinerary/ and the pages beside it
 - Map Studio API reference, including the webhook operations: https://docs.mountaya.com/en/apis/map-studio/reference/
-- The contract: https://entire.com/et/mountaya/schemas (`openapi/api/index.yaml`, whose `webhooks` declares every event type; `openapi/api/tasks.yaml`; the signature vectors in `openapi/api/webhooks/signature-vectors.json`)
+- The contract: https://github.com/mountaya/schemas (`openapi/api/index.yaml`, whose `webhooks` declares every event type; `openapi/api/tasks.yaml`; the signature vectors in `openapi/api/webhooks/signature-vectors.json`)

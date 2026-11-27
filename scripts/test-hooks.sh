@@ -244,7 +244,7 @@ FAKE
 # the section on siblings.lock.
 cat >"$SCRATCH/bin/depot" <<'FAKE'
 #!/bin/sh
-echo '[{"run_id": "run_ok", "status": "finished"}]'
+echo '[{"run_id": "run_ok", "status": "finished", "trigger": "push", "ref": "refs/heads/main"}]'
 FAKE
 chmod +x "$SCRATCH/bin/mise" "$SCRATCH/bin/depot"
 manifest() { jq "$1" "$REPO/.agents/manifest.json" >"$SCRATCH/manifest.json" && mv "$SCRATCH/manifest.json" "$REPO/.agents/manifest.json"; }
@@ -259,7 +259,8 @@ gates() { grep -c '^mise run ci$' "$SCRATCH/mise.log" 2>/dev/null || true; }
 printf 'sibling\n' >"$SIBLING/file"
 # The sibling is a repository of its own, which the generator renders the step that publishes it.
 mkdir -p "$SIBLING/.agents"
-printf '{ "plugins": [], "mcp": [], "permissions": { "deny": [], "allow": [] } }\n' >"$SIBLING/.agents/manifest.json"
+# schemas is mirrored too (baseline \`forge.mirrors\`), so its manifest names the tags its mirror receives.
+printf '{ "plugins": [], "mcp": [], "permissions": { "deny": [], "allow": [] }, "mirror": { "tags": ["v*"] } }\n' >"$SIBLING/.agents/manifest.json"
 printf 'min_version = "2026.9.15"\n\n[tools]\noras = "%s"\n\n[tasks.ci]\nrun = "true"\n' "$(jq -r .toolchain.oras "$ROOT/workspace/baseline.json")" >"$SIBLING/mise.toml"
 printf '# sibling\n' >"$SIBLING/AGENTS.md"
 node "$ROOT/scripts/apply.mjs" "$SIBLING" >/dev/null 2>&1
@@ -692,7 +693,7 @@ out=$(node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1)
 report 'a manifest still naming devSiblings is refused' "$(printf '%s' "$out" | grep -q 'manifest devSiblings is gone' && echo yes || echo no)" "$out"
 manifest 'del(.devSiblings) | del(.siblings)'
 render
-report 'without siblings there is no .agents/siblings, and a leftover lock is reported' "$([ ! -e "$REPO/.agents/siblings" ] && node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1 | grep -q 'siblings.lock exists, and .agents/manifest.json lists no siblings' && echo yes || echo no)"
+report 'without siblings, .agents/siblings answers impact and gate alone, and a leftover lock is reported' "$(grep -qF 'Usage: sh .agents/siblings impact | gate' "$REPO/.agents/siblings" && ! grep -q '^pin()' "$REPO/.agents/siblings" && node "$ROOT/scripts/apply.mjs" --check "$REPO" 2>&1 | grep -q 'siblings.lock exists, and .agents/manifest.json lists no siblings' && echo yes || echo no)"
 rm -f "$REPO/siblings.lock"
 
 printf 'min_version = "2026.9.15"\n\n[tasks.ci]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n' >"$REPO/mise.toml"
@@ -741,7 +742,7 @@ n=0
   for status in $statuses; do
     id="run_$short"
     [ "$n" -eq 0 ] || { id="run_${short}_$n"; printf ','; }
-    printf '{"run_id": "%s", "repo": "%s", "sha": "%s", "status": "%s", "created_at": "2026-11-04T00:00:0%sZ"}' "$id" "$repo" "$sha" "$status" "$n"
+    printf '{"run_id": "%s", "repo": "%s", "sha": "%s", "status": "%s", "created_at": "2026-11-04T00:00:0%sZ", "trigger": "push", "ref": "refs/heads/main"}' "$id" "$repo" "$sha" "$status" "$n"
     n=$((n + 1))
   done
   printf ']\n'
@@ -987,7 +988,7 @@ out=$(siblings_sh status)
 rc=$?
 report 'status shows each pin beside its sibling'"'"'s HEAD, with the commits between' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -qE '^  pin +[0-9a-f]+ schemas: fifth$' && printf '%s' "$out" | grep -qE '^  HEAD +at the pin$' && printf '%s' "$out" | grep -qE "^  HEAD +$(short7 "$A3"), 2 commits ahead of the pin:$" && printf '%s' "$out" | grep -q '^    [0-9a-f]* ai: third$' && printf '%s' "$out" | grep -q '^    [0-9a-f]* ai: second$' && echo yes || echo no)" "$out"
 report 'and its tree, the remote branch holding the pin, and the CI run on it' "$(printf '%s' "$out" | grep -qE '^  tree +uncommitted or untracked files$' && printf '%s' "$out" | grep -qE '^  tree +clean$' && [ "$(printf '%s' "$out" | grep -cE '^  pushed +yes, on origin/main$')" = 2 ] && printf '%s' "$out" | grep -qE "^  CI +finished on the pin \(run run_$(short7 "$S5")\)$" && printf '%s' "$out" | grep -qE "^  CI +running on the pin \(run run_$(short7 "$A1")\)$" && echo yes || echo no)" "$out"
-report 'status asks depot for runs of every status, by the repository its origin names on Entire' "$(grep -qxF -- "ci run list --repo et/acme/schemas --sha $S5 --status queued --status running --status finished --status failed --status cancelled -n 1 --output json" "$FAKES/depot.log" && grep -q -- '--repo et/acme/ai ' "$FAKES/depot.log" && echo yes || echo no)" "$(cat "$FAKES/depot.log")"
+report 'status asks depot for runs of every status, by the repository its origin names on Entire, enough to find a branch run past a tag run' "$(grep -qxF -- "ci run list --repo et/acme/schemas --sha $S5 --status queued --status running --status finished --status failed --status cancelled -n 50 --output json" "$FAKES/depot.log" && grep -q -- '--repo et/acme/ai ' "$FAKES/depot.log" && echo yes || echo no)" "$(cat "$FAKES/depot.log")"
 report 'and changes nothing' "$([ -z "$(C status --porcelain)" ] && echo yes || echo no)" "$(C status --porcelain)"
 # The latest run comes first in depot's list: with several, over many lines or on one, status reads it.
 ran "$A1" finished
@@ -1195,7 +1196,7 @@ out=$(C push origin feature 2>&1)
 report 'runner "none": a pushed pin pushes, and nothing asks depot about it' "$(landed feature feature && [ ! -s "$FAKES/depot.log" ] && echo yes || echo no)" "$out $(cat "$FAKES/depot.log")"
 rm -rf "$FAKES"
 
-# at-pins, which a release runs before it commits and tags: every sibling checked out, clean and at
+# at-pins, which a release runs before it tags: every sibling checked out, clean and at
 # its pin, or every one that is not named in one run. A consumer reads two siblings, each with a
 # tracked file and a bare remote. A fake depot logs any call, and none may come.
 echo
@@ -1269,8 +1270,10 @@ rm -rf "$PINS"
 echo
 echo "apply.mjs: .depot/workflows/mirror.yml, the GitHub mirror"
 MIR=$(mktemp -d)
-MIRRORED=$(jq -r '.forge.mirrors[0]' "$ROOT/workspace/baseline.json")
-PROJECT=$(jq -r '.forge.web' "$ROOT/workspace/baseline.json" | sed 's#.*/##')
+# An SDK, since ai and schemas, mirrored too, are also what the renderer treats as itself and the contract.
+MIRRORED=$(jq -r '.forge.mirrors | map(select(startswith("sdk-")))[0]' "$ROOT/workspace/baseline.json")
+PROJECT=$(jq -r '.forge.project' "$ROOT/workspace/baseline.json" | sed 's#.*/##')
+PROJECT_KEY=$(jq -r '.forge.project' "$ROOT/workspace/baseline.json")
 GH_WEB=$(jq -r '.forge.githubWeb' "$ROOT/workspace/baseline.json")
 GH_ORG=${GH_WEB##*/}
 GH_FORMER=$(jq -r '.forge.githubFormer' "$ROOT/workspace/baseline.json" | sed 's#.*/##')
@@ -1436,7 +1439,9 @@ W tag -a v0.4.0-beta.1 -m 'sdk 0.4.0-beta.1' -m '- A preview.'
 W push -q origin main refs/tags/v0.4.0-beta.1
 out=$(mirror_run)
 report 'a pre-release version is marked so on its Release, and never latest' "$([ "$(field v0.4.0-beta.1 prerelease)" = true ] && [ "$(field v0.4.0-beta.1 make_latest)" = false ] && [ "$(field v0.4.0-beta.1 body)" = '- A preview.' ] && echo yes || echo no)" "$out $(cat "$MIR/github/created")"
-W tag -a v0.5.0 -m 'sdk 0.5.0' -m '- A second fix.'
+# Notes hard-wrapped as a changelog wraps them, with a heading and fenced code GitHub must see as written.
+printf 'sdk 0.5.0\n\n### Fixed\n\n- A second fix, whose note runs\n  over two lines.\n- A third.\n\nA paragraph\nwrapped.\n\n```\nkept\nas is\n```\n' >"$MIR/notes-0.5.0"
+W tag -a --cleanup=verbatim v0.5.0 -F "$MIR/notes-0.5.0"
 W push -q origin refs/tags/v0.5.0
 before=$(releases)
 out=$(mirror_run MIRROR_GITHUB_TOKEN=)
@@ -1448,7 +1453,7 @@ rc=$?
 rm -f "$MIR/github/refuse"
 report 'a token GitHub refuses fails the run, saying what to check, and makes no Release' "$([ $rc -eq 1 ] && printf '%s' "$out" | grep -qF 'GitHub did not list the Releases of' && printf '%s' "$out" | grep -qF 'Check that the token has not expired' && [ "$(releases)" -eq "$before" ] && echo yes || echo no)" "exit $rc: $out"
 out=$(mirror_run)
-report 'a later run makes the Release those runs left out, and marks it latest' "$([ "$(field v0.5.0 name)" = v0.5.0 ] && [ "$(field v0.5.0 body)" = '- A second fix.' ] && [ "$(field v0.5.0 make_latest)" = true ] && [ "$(releases)" -eq $((before + 1)) ] && echo yes || echo no)" "$out $(cat "$MIR/github/created")"
+report 'a later run makes the Release those runs left out, and marks it latest' "$([ "$(field v0.5.0 name)" = v0.5.0 ] && [ "$(field v0.5.0 body)" = "$(printf '### Fixed\n\n- A second fix, whose note runs over two lines.\n- A third.\n\nA paragraph wrapped.\n\n```\nkept\nas is\n```')" ] && [ "$(field v0.5.0 make_latest)" = true ] && [ "$(releases)" -eq $((before + 1)) ] && echo yes || echo no)" "$out $(cat "$MIR/github/created")"
 git -C "$MIR/stray" -c user.name=test -c user.email=test@example.com tag v0.6.0
 git -C "$MIR/stray" push -q origin refs/tags/v0.6.0
 W tag -a v0.6.0 -m 'sdk 0.6.0'
@@ -1463,13 +1468,13 @@ report 'a tag the mirror refused, holding it at another commit, gets no Release'
   printf 'https://github.com/%s/%s\n' "$GH_ORG" "$MIRRORED"
   printf 'https://github.com/%s/helix.go\n' "$GH_FORMER"
   printf 'git@github.com:%s/%s.git\n' "$GH_ORG" "$MIRRORED"
-  printf 'https://github.com/%s/schemas\n' "$GH_ORG"
+  printf 'https://github.com/%s/website\n' "$GH_ORG"
   printf 'https://github.com/%s/%s\n' "$GH_FORMER" "$MIRRORED"
 } >"$M/links.md"
 out=$(node "$ROOT/scripts/apply.mjs" --check "$M" 2>&1)
 report 'the forge check passes a mirror'"'"'s https address and the rendered mirror.yml' "$(! printf '%s' "$out" | grep -qE 'links\.md:1 |mirror\.yml:' && echo yes || echo no)" "$out"
 report 'and flags an address under the former organisation, naming the one that replaced it' "$(printf '%s' "$out" | grep -qF "links.md:2 names https://github.com/$GH_FORMER/helix.go, under the GitHub organisation's former name, which GitHub redirects only until another account takes it: name https://github.com/$GH_ORG/helix.go" && printf '%s' "$out" | grep -qF "links.md:5 names https://github.com/$GH_FORMER/$MIRRORED, under the GitHub organisation's former name" && echo yes || echo no)" "$out"
-report 'a mirror over SSH, and a repository on Entire, are flagged as before' "$(printf '%s' "$out" | grep -qF "links.md:3 names git@github.com:$GH_ORG/$MIRRORED.git: the repository lives at" && printf '%s' "$out" | grep -qF "links.md:4 names https://github.com/$GH_ORG/schemas: the repository lives at" && echo yes || echo no)" "$out"
+report 'a mirror over SSH, and a repository on Entire, are flagged as before' "$(printf '%s' "$out" | grep -qF "links.md:3 names git@github.com:$GH_ORG/$MIRRORED.git: the repository lives on Entire, as $PROJECT_KEY/$MIRRORED" && printf '%s' "$out" | grep -qF "links.md:4 names https://github.com/$GH_ORG/website: the repository lives on Entire, as $PROJECT_KEY/website" && echo yes || echo no)" "$out"
 rm -rf "$MIR"
 
 # The checks on scripts and requirements, each proved by a failure seeded on purpose.
@@ -1529,7 +1534,7 @@ cp -R "$ROOT/workspace/." "$PUBLIC/ai/workspace/"
 cp -R "$ROOT/mcp/." "$PUBLIC/ai/mcp/"
 cp -R "$ROOT/plugins" "$PUBLIC/ai/plugins"
 printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]},"privateTerms":["super-secret-host"]}\n' >"$PUBLIC/platform/.agents/manifest.json"
-printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]}}\n' >"$PUBLIC/schemas/.agents/manifest.json"
+printf '{"plugins":[],"mcp":[],"permissions":{"deny":[],"allow":[]},"mirror":{"tags":["v*"]}}\n' >"$PUBLIC/schemas/.agents/manifest.json"
 printf '# public\n' >"$PUBLIC/schemas/AGENTS.md"
 printf 'reaches super-Secret-Host at night\n' >"$PUBLIC/schemas/notes.md"
 node "$PUBLIC/ai/scripts/apply.mjs" "$PUBLIC/schemas" >/dev/null 2>&1
@@ -1555,7 +1560,7 @@ rm -rf "$NOGIT"
 
 echo
 echo "apply.mjs: a standalone repository keeps nothing of Entire"
-SA="$SCRATCH/standalone/helix.ts"
+SA="$SCRATCH/standalone/helix.go"
 mkdir -p "$SA/.claude" "$SA/.entire"
 git init -q -b main "$SA"
 printf '{"enabled": true}\n' >"$SA/.entire/settings.json"
@@ -1570,6 +1575,237 @@ report '--check names what of Entire remains, and the uninstall' "$(printf '%s' 
 rm -rf "$SA/.entire" "$SA/.git/hooks/post-commit"
 out=$(node "$ROOT/scripts/apply.mjs" --check "$SA" 2>&1)
 report 'without it, nothing about Entire is asked, least of all to enable it' "$(printf '%s' "$out" | grep -qi 'entire' && echo no || echo yes)" "$out"
+
+echo
+echo ".agents/siblings impact and gate: what the work checked out beside a repository reaches"
+WS=$(cd "$(mktemp -d)" && pwd -P)
+mkdir -p "$WS/bin" "$WS/remotes"
+# A mise that logs where it ran and what, and fails ci:quick in a repository holding fail-quick.
+cat >"$WS/bin/mise" <<'FAKE'
+#!/bin/sh
+printf '%s %s\n' "$(basename "$PWD")" "$*" >>"$WS_LOG"
+if [ "$1 ${2:-}" = "run ci:quick" ] && [ -e fail-quick ]; then echo "quick failed in $(basename "$PWD")"; exit 1; fi
+exit 0
+FAKE
+chmod +x "$WS/bin/mise"
+export WS_LOG="$WS/mise.log"
+W() { name=$1; shift; git -C "$WS/$name" -c user.name=test -c user.email=test@example.com "$@"; }
+# repo <name> <tasks>: a repository of the workspace with a manifest and the mise tasks named.
+repo() {
+  git init -q -b main "$WS/$1"
+  mkdir -p "$WS/$1/.agents"
+  printf '{ "plugins": [], "mcp": [], "permissions": { "deny": [], "allow": [] } }\n' >"$WS/$1/.agents/manifest.json"
+  : >"$WS/$1/mise.toml"
+  for task in $2; do printf '[tasks."%s"]\nrun = "true"\n\n' "$task" >>"$WS/$1/mise.toml"; done
+  W "$1" add -A && W "$1" commit -q -m "$1: first"
+}
+# lock <reader> <sibling>...: the reader pins each sibling at its HEAD, committed.
+lock() {
+  reader=$1
+  shift
+  printf '# The sibling commits CI tests this repository against.\n' >"$WS/$reader/siblings.lock"
+  for sibling in "$@"; do printf '%s %s\n' "$sibling" "$(W "$sibling" rev-parse HEAD)" >>"$WS/$reader/siblings.lock"; done
+  W "$reader" add siblings.lock && W "$reader" commit -q -m "$reader: pins"
+}
+repo ai "ci:quick"
+repo schemas "ci:quick"
+repo sdk-typescript "ci:quick"
+repo platform "ci:quick generate:check"
+repo atlas ""
+lock sdk-typescript schemas ai
+lock platform ai schemas sdk-typescript
+# platform's own siblings script, as apply.mjs renders it; then it sits in platform's tree, committed.
+node "$ROOT/scripts/apply.mjs" "$WS/platform" >/dev/null 2>&1
+W platform add -A && W platform commit -q -m "platform: rendered"
+# atlas has an upstream branch, so a commit not pushed there is work its siblings have not seen.
+git init -q --bare -b main "$WS/remotes/atlas.git"
+W atlas remote add origin "$WS/remotes/atlas.git"
+W atlas push -q -u origin main 2>/dev/null
+ws() { (cd "$WS/platform" && PATH="$WS/bin:$PATH" sh .agents/siblings "$@" 2>&1); }
+: >"$WS_LOG"
+
+out=$(ws impact)
+report 'impact: with every tree clean and at its pins, nothing is reached' "$(printf '%s' "$out" | grep -q 'nothing is reached' && printf '%s' "$out" | grep -q 'Not checked out beside this one, so not looked at: sdk-kotlin' && echo yes || echo no)" "$out"
+out=$(ws gate)
+report 'gate: nor checked' "$([ $? -eq 0 ] && printf '%s' "$out" | grep -q 'nothing to check' && [ ! -s "$WS_LOG" ] && echo yes || echo no)" "$out"
+
+printf 'draft\n' >"$WS/schemas/draft.yaml"
+out=$(ws impact)
+order=$(printf '%s\n' "$out" | awk '/^  / { print $1 }' | tr '\n' ' ')
+report 'impact: an uncommitted file reaches every repository that reads it, transitively, in the order the pins give' "$([ "$order" = 'schemas sdk-typescript platform ' ] && printf '%s' "$out" | grep -q 'schemas *1 file uncommitted or untracked' && printf '%s' "$out" | grep -q 'platform *reads schemas; reads sdk-typescript' && echo yes || echo no)" "$out"
+report 'impact: a repository that reads nothing reached is left out' "$(printf '%s' "$out" | grep -q '^  atlas' && echo no || echo yes)" "$out"
+out=$(ws gate)
+rc=$?
+report 'gate: each reached one runs its ci:quick, in that order, and generate:check where a sibling it reads is reached' "$([ $rc -eq 0 ] && [ "$(tr '\n' '|' <"$WS_LOG")" = 'schemas run ci:quick|sdk-typescript run ci:quick|platform run ci:quick|platform run generate:check|' ] && printf '%s' "$out" | grep -q 'Every repository the work reaches passes' && echo yes || echo no)" "exit $rc: $out $(cat "$WS_LOG")"
+
+rm "$WS/schemas/draft.yaml"
+W schemas commit -q --allow-empty -m 'schemas: second'
+: >"$WS_LOG"
+out=$(ws impact)
+report 'impact: a HEAD other than the commit a reader pins is work that reader has not seen' "$(printf '%s' "$out" | grep -q 'schemas *HEAD is not the commit sdk-typescript pins' && printf '%s' "$out" | grep -q 'HEAD is not the commit platform pins' && echo yes || echo no)" "$out"
+
+touch "$WS/sdk-typescript/fail-quick"
+out=$(ws gate)
+rc=$?
+report 'gate: a failing check fails gate, naming it and the last lines of its log, and the rest still run' "$([ $rc -eq 1 ] && printf '%s' "$out" | grep -q '✗ sdk-typescript *mise run ci:quick' && printf '%s' "$out" | grep -q 'quick failed in sdk-typescript' && printf '%s' "$out" | grep -q '1 check of gate failed' && grep -q '^platform run ci:quick' "$WS_LOG" && echo yes || echo no)" "exit $rc: $out"
+rm "$WS/sdk-typescript/fail-quick"
+lock sdk-typescript schemas ai
+lock platform ai schemas sdk-typescript
+
+printf 'note\n' >"$WS/ai/note.md"
+: >"$WS_LOG"
+out=$(ws impact)
+report 'impact: a change to ai reaches every repository ai renders, whether it pins ai or not' "$(printf '%s' "$out" | grep -q 'atlas *rendered from ai' && echo yes || echo no)" "$out"
+out=$(ws gate)
+report 'gate: each of them runs the render check, and one with no ci:quick says nothing of its gate was checked' "$(grep -qx "schemas exec -- node $WS/ai/scripts/apply.mjs --check ." "$WS_LOG" && grep -qx "atlas exec -- node $WS/ai/scripts/apply.mjs --check ." "$WS_LOG" && printf '%s' "$out" | grep -q 'atlas *declares no ci:quick task' && echo yes || echo no)" "$out $(cat "$WS_LOG")"
+rm "$WS/ai/note.md"
+
+W atlas commit -q --allow-empty -m 'atlas: local'
+out=$(ws impact)
+report 'impact: commits the upstream branch lacks are work too' "$(printf '%s' "$out" | grep -q 'atlas *1 commit its upstream branch lacks' && echo yes || echo no)" "$out"
+
+mkdir -p "$WS/sdk-typescript/.git/mountaya"
+sleep 30 &
+holder=$!
+printf 'pid=%s\n' "$holder" >"$WS/sdk-typescript/.git/mountaya/release.lock"
+: >"$WS_LOG"
+out=$(ws gate)
+rc=$?
+report 'gate: stops while a release runs from a repository beside this one' "$([ $rc -eq 1 ] && printf '%s' "$out" | grep -q 'A release is running from ../sdk-typescript' && [ ! -s "$WS_LOG" ] && echo yes || echo no)" "exit $rc: $out"
+kill "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
+out=$(ws gate)
+report 'gate: a lock whose release no longer runs is said and passed over' "$(printf '%s' "$out" | grep -q 'names a release that no longer runs' && printf '%s' "$out" | grep -q 'atlas *declares no ci:quick task' && echo yes || echo no)" "$out"
+rm -rf "$WS"
+
+echo
+echo "scripts/release.sh and scripts/lib/release.sh: a release tags the commit CI passed, and resumes"
+RS=$(cd "$(mktemp -d)" && pwd -P)
+mkdir -p "$RS/bin"
+REL="$RS/ai"
+git init -q --bare -b main "$RS/entire.git"
+git init -q --bare -b main "$RS/mirror.git"
+# The mirror as mirror.yml keeps it: every tag Entire receives reaches it, unless the mirror is held.
+cat >"$RS/entire.git/hooks/post-receive" <<HOOK
+#!/bin/sh
+[ -e "$RS/mirror-held" ] && exit 0
+git push -q "$RS/mirror.git" 'refs/tags/*:refs/tags/*' 'refs/heads/main:refs/heads/main' 2>/dev/null
+exit 0
+HOOK
+chmod +x "$RS/entire.git/hooks/post-receive"
+# depot lists the run of a commit as $RS/ci says: one status, for every commit.
+cat >"$RS/bin/depot" <<'FAKE'
+#!/bin/sh
+printf '%s\n' "$*" >>"$RS_DEPOT_LOG"
+status=$(cat "$RS_CI" 2>/dev/null || echo finished)
+[ "$status" = none ] && { echo '[]'; exit 0; }
+# A tag pushed on the commit has a run of its own, listed first and failing here, and `depot ci run` on
+# uncommitted work one more, passing: CI's is the branch's push.
+printf '[{"run_id": "run_tag", "status": "failed", "trigger": "push", "ref": "refs/tags/v9.9.9"}, {"run_id": "run_api", "status": "finished", "trigger": "api", "ref": "refs/heads/main"}, {"run_id": "run_1", "status": "%s", "trigger": "push", "ref": "refs/heads/main"}]\n' "$status"
+FAKE
+chmod +x "$RS/bin/depot"
+export RS_DEPOT_LOG="$RS/depot.log" RS_CI="$RS/ci"
+mkdir -p "$REL"
+cp -R "$ROOT/scripts" "$REL/scripts"
+cp -R "$ROOT/workspace" "$ROOT/mcp" "$ROOT/plugins" "$ROOT/skills" "$ROOT/providers" "$REL/"
+cp "$ROOT/VERSION" "$ROOT/package.json" "$ROOT/gemini-extension.json" "$REL/"
+cp -R "$ROOT/.claude-plugin" "$ROOT/.cursor-plugin" "$ROOT/.codex-plugin" "$REL/" 2>/dev/null
+[ ! -d "$ROOT/node_modules" ] || ln -s "$ROOT/node_modules" "$REL/node_modules"
+git -C "$REL" init -q -b main
+printf 'node_modules\n' >"$REL/.gitignore"
+R() { git -C "$REL" -c user.name=test -c user.email=test@example.com "$@"; }
+R remote add origin "$RS/entire.git"
+R add -A && R commit -q -m 'feat: First'
+R push -q origin main 2>/dev/null
+# The release, as a person runs it: this test may itself run in an agent's shell.
+release() { (cd "$REL" && unset CLAUDECODE && PATH="$RS/bin:$PATH" RELEASE_MIRROR_URL="$RS/mirror.git" RELEASE_POLL_SECONDS=1 RELEASE_WAIT_SECONDS=3 bash scripts/release.sh "$@" </dev/null 2>&1); }
+V=$(tr -d '[:space:]' <"$REL/VERSION")
+
+out=$(release "$V" --check)
+rc=$?
+report 'release --check passes on the pushed commit CI passed, and tags nothing' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'Every check passed' && [ -z "$(R tag --list)" ] && grep -q -- "--repo et/mountaya/ai --sha $(R rev-parse HEAD)" "$RS_DEPOT_LOG" && echo yes || echo no)" "exit $rc: $out"
+out=$(release 9.9.9 --check)
+report 'a version VERSION does not hold is refused, with the command that writes it' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q 'mise run version 9.9.9' && echo yes || echo no)" "$out"
+printf 'failed\n' >"$RS_CI"
+out=$(release "$V" --check)
+report 'a commit CI failed on is refused, naming the run to read' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q 'CI failed on' && printf '%s' "$out" | grep -q 'depot ci logs run_1' && echo yes || echo no)" "$out"
+printf 'none\n' >"$RS_CI"
+out=$(release "$V" --check)
+report 'and a commit CI never ran on' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q 'CI never ran on' && echo yes || echo no)" "$out"
+rm -f "$RS_CI"
+git -C "$RS/mirror.git" tag "v$V" main
+out=$(release "$V" --check)
+report 'a tag the mirror holds and Entire does not is refused before anything is pushed' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q "holds v$V at .*, which \`origin\` does not" && echo yes || echo no)" "$out"
+git -C "$RS/mirror.git" tag -d "v$V" >/dev/null
+R commit -q --allow-empty -m 'fix: Not pushed'
+out=$(release "$V" --check)
+report 'a commit Entire'"'"'s main is not at is refused' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q "is not the one \`origin\`'s main is at" && echo yes || echo no)" "$out"
+R push -q origin main 2>/dev/null
+out=$(release "$V")
+report 'without a terminal or --yes the release asks, and stops before it tags' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q 'nothing can answer here' && [ -z "$(R tag --list)" ] && echo yes || echo no)" "$out"
+
+touch "$RS/mirror-held"
+out=$(release "$V" --yes)
+rc=$?
+report 'a mirror that never lists the tag stops the release, the tag on Entire' "$([ $rc -eq 1 ] && [ -n "$(git -C "$RS/entire.git" rev-parse -q --verify "refs/tags/v$V")" ] && printf '%s' "$out" | grep -q 'does not list' && echo yes || echo no)" "exit $rc: $out"
+report 'the tag is annotated, named ai <version>, noted with the commits since the last release' "$([ "$(R cat-file -t "v$V")" = tag ] && [ "$(R tag -l --format='%(contents:subject)' "v$V")" = "ai $V" ] && R tag -l --format='%(contents:body)' "v$V" | grep -qx -- '- fix: Not pushed' && echo yes || echo no)" "$(R tag -l --format='%(contents)' "v$V")"
+rm "$RS/mirror-held"
+git -C "$RS/entire.git" push -q "$RS/mirror.git" 'refs/tags/*:refs/tags/*' 2>/dev/null
+out=$(release "$V" --yes)
+rc=$?
+report 'run again, it finds the tag here and on Entire, and waits for the mirror alone' "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -q "is tagged here already" && printf '%s' "$out" | grep -q 'holds v'"$V"' already' && printf '%s' "$out" | grep -q 'The mirror lists' && echo yes || echo no)" "exit $rc: $out"
+report 'and leaves no lock behind' "$([ ! -e "$REL/.git/mountaya/release.lock" ] && echo yes || echo no)"
+
+# release_secret, sourced alone.
+secret() { (cd "$REL" && unset CLAUDECODE && PATH="$RS/bin:$PATH" bash -c '. scripts/lib/common.sh; . scripts/lib/release.sh; '"$1" </dev/null 2>&1); }
+# The Keychain: one file an account, under $RS_KEYCHAIN.
+cat >"$RS/bin/security" <<'FAKE'
+#!/bin/sh
+case "$1" in
+  find-generic-password)
+    account=""
+    while [ "$#" -gt 0 ]; do [ "$1" = -a ] && account=$2; shift; done
+    [ -f "$RS_KEYCHAIN/$account" ] && { cat "$RS_KEYCHAIN/$account"; exit 0; }
+    exit 44
+    ;;
+esac
+exit 1
+FAKE
+chmod +x "$RS/bin/security"
+export RS_KEYCHAIN="$RS/keychain"
+mkdir -p "$RS_KEYCHAIN"
+out=$(secret 'MOUNTAYA_TEST=from-env release_secret MOUNTAYA_TEST "a test value"; printf "<%s>" "$MOUNTAYA_TEST"')
+report 'release_secret takes a value the environment holds' "$(printf '%s' "$out" | grep -qx '<from-env>' && echo yes || echo no)" "$out"
+printf 'b64*1:%s' "$(printf 'line one\nline two' | base64 | tr -d '\n')" >"$RS_KEYCHAIN/MOUNTAYA_TEST"
+out=$(secret 'release_secret MOUNTAYA_TEST "a test value"; printf "<%s>" "$MOUNTAYA_TEST"')
+report 'else the one the Keychain holds, decoded' "$(printf '%s' "$out" | tr '\n' '|' | grep -qx '<line one|line two>' && echo yes || echo no)" "$out"
+# A value past what one line of security's input holds, an armored key's size, kept in chunks.
+long=$(awk 'BEGIN { for (i = 0; i < 9000; i++) printf "%c", 65 + i % 26 }')
+encoded=$(printf '%s' "$long" | base64 | tr -d '\n')
+printf 'b64*5:%s' "$(printf '%s' "$encoded" | cut -c1-3000)" >"$RS_KEYCHAIN/MOUNTAYA_TEST"
+for index in 2 3 4 5; do printf '%s' "$(printf '%s' "$encoded" | cut -c "$(((index - 1) * 3000 + 1))-$((index * 3000))")" >"$RS_KEYCHAIN/MOUNTAYA_TEST.$index"; done
+out=$(secret 'release_secret MOUNTAYA_TEST "a test value"; printf "%s" "$MOUNTAYA_TEST"')
+report 'a long value kept in chunks is read back whole' "$([ "$out" = "$long" ] && echo yes || echo no)" "$(printf '%s' "$out" | wc -c) bytes"
+out=$(secret 'works() { echo "refused by the registry"; return 1; }; release_secret MOUNTAYA_TEST "a test value" works')
+report 'one that does not work is refused, saying how to forget it, chunks included' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q 'refused by the registry' && printf '%s' "$out" | grep -q 'security delete-generic-password -s mountaya-release -a "$account"' && printf '%s' "$out" | grep -q 'MOUNTAYA_TEST.2' && echo yes || echo no)" "$out"
+rm -f "$RS_KEYCHAIN"/*
+out=$(secret 'release_secret MOUNTAYA_TEST "a test value"')
+report 'and one nowhere, with no terminal to ask, stops the release' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q 'is in neither the environment nor the Keychain, and nothing can ask for it here' && echo yes || echo no)" "$out"
+out=$( (cd "$REL" && CLAUDECODE=1 PATH="$RS/bin:$PATH" bash -c '. scripts/lib/common.sh; . scripts/lib/release.sh; release_confirm "ai 9.9.9" 1' </dev/null 2>&1) )
+report 'an agent'"'"'s shell is refused, --yes or not' "$([ $? -eq 1 ] && printf '%s' "$out" | grep -q "This shell is an agent's" && echo yes || echo no)" "$out"
+out=$( (cd "$REL" && CLAUDECODE=1 PATH="$RS/bin:$PATH" bash -c '. scripts/lib/common.sh; . scripts/lib/release.sh; release_lock' </dev/null 2>&1) )
+report 'and takes no lock' "$([ $? -eq 1 ] && [ ! -e "$REL/.git/mountaya/release.lock" ] && echo yes || echo no)" "$out"
+rm -rf "$RS"
+
+echo
+echo "validate.mjs, as another repository's CI runs it: from a checkout of ai that installed nothing"
+BARE=$(cd "$(mktemp -d)" && pwd -P)
+mkdir -p "$BARE/ai" "$BARE/consumer"
+cp -R "$ROOT/scripts" "$ROOT/workspace" "$ROOT/skills" "$ROOT/plugins" "$ROOT/mcp" "$BARE/ai/"
+out=$(cd "$BARE/consumer" && node ../ai/scripts/validate.mjs 2>&1)
+rc=$?
+report 'it stops on the missing parser and names the install that works from where it runs' "$([ $rc -eq 1 ] && printf '%s' "$out" | grep -qF 'Run `npm ci --prefix ../ai`' && echo yes || echo no)" "exit $rc: $out"
+rm -rf "$BARE"
 
 echo
 echo "$PASS passed, $FAIL failed"

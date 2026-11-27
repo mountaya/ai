@@ -13,9 +13,10 @@ contribute to a Mountaya repository:
 
 Developer documentation lives at [docs.mountaya.com](https://docs.mountaya.com/en).
 
-This repository lives on Entire, at <https://entire.com/et/mountaya/ai>. Clone it with
+Read it on GitHub, at <https://github.com/mountaya/ai>: a read-only mirror of the repository, which
+lives on Entire. Report a bug in the mirror's issues. A member clones it with
 `entire repo clone /et/mountaya/ai` (the [Entire CLI](https://docs.entire.com/installation) and an
-Entire login are needed); `<ai-repo>` below stands for the path of that checkout.
+Entire login are needed); `<ai-repo>` below stands for the path of a checkout, the mirror's or that one.
 
 ## Agent skills
 
@@ -89,7 +90,7 @@ plain `SKILL.md` files any agent can install with `npx skills add <ai-repo> --sk
 | Plugin | Ships | Enable for |
 | --- | --- | --- |
 | `mountaya-core` | `graph-first` (Entire Graph before searching by hand) and `retrieve-via-ctx` skills, a session banner that reports Entire's state, a guard that keeps git and Entire's repository, trail and setup commands the person's | every repository |
-| `mountaya-typescript` | `typescript-conventions`, `google-typescript-best-practices`, `helix-ts-discipline` | repositories with TypeScript |
+| `mountaya-typescript` | `typescript-conventions`, `google-typescript-best-practices` | repositories with TypeScript |
 | `mountaya-dart` | `dart-conventions`, a guard against `dart compile` artifacts | repositories with Dart |
 | `mountaya-flutter` | `flutter-conventions` | repositories with Flutter |
 | `mountaya-kotlin` | `kotlin-conventions` | repositories with Kotlin |

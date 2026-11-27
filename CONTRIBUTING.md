@@ -19,9 +19,14 @@ skills' HTTP helper is standard-library Python.
 1. Edit a source: `skills/`, `plugins/`, `mcp/servers.json` or `workspace/`. Never edit
    `providers/`, a `marketplace.json`, `gemini-extension.json` or a `_mountaya_http.py`: they are
    built, and the check fails when they differ from their source.
-2. Bump `VERSION` if a skill or plugin changed.
-3. Run `make sync`, then `make check`.
-4. Open the change with a title of the form `type(scope): summary`, where type is `feat`, `fix`,
+2. Bump the version if a skill or plugin changed, once per release, from the version online (the
+   newest `v*` tag): `mise run version <X.Y.Z>` writes `VERSION` and every manifest that names it.
+3. Run `make sync`, then `make check`, then, from platform, `sh .agents/siblings gate`: every
+   repository ai renders must still pass.
+4. A release is the tag `v<X.Y.Z>` on the pushed commit CI passed, a person's:
+   `mise run release <X.Y.Z>` here, or platform's `mise run release` with the rest of the workspace.
+   The mirror on GitHub makes its Release.
+5. Open the change with a title of the form `type(scope): summary`, where type is `feat`, `fix`,
    `refactor` or `revert` and scope is the skill or plugin name.
 
 `make check` is the gate. It runs:
@@ -67,7 +72,7 @@ entire repo clone /et/mountaya/ai
 cd ai && sh .agents/setup
 ```
 
-**CI runs on Depot.** Every push to Entire runs the gate, `mise run ci` (tests and the build), on Depot CI, and each job shows as a check on the commit in Entire. Run `depot login` once, and `depot ci run list` and `depot ci logs <run>` read its runs from your terminal; `depot ci run --workflow .depot/workflows/ci.yml` runs it on your uncommitted changes, without a push. Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step. `pre-commit` runs `mise run ci:quick`: formatting and linting, and `git commit --no-verify` skips it.
+**CI runs on Depot.** Every push to Entire runs the gate, `mise run ci` (tests and the build), on Depot CI, and each job shows as a check on the commit in Entire. Run `depot login` once, and `depot ci run list` and `depot ci logs <run>` read its runs from your terminal; `depot ci run --workflow .depot/workflows/ci.yml` runs it on your uncommitted changes, without a push. Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step. A push of `main` or of a release tag also reaches the read-only public mirror on GitHub, https://github.com/mountaya/ai, from Depot CI: the mirror takes no change of its own, so clone, push and open trails here. `pre-commit` runs `mise run ci:quick`: formatting and linting, and `git commit --no-verify` skips it.
 
 **Review happens on trails.** Push a branch and open a trail with `entire trail create --branch <branch>`; `entire review` runs a multi-agent review of the branch first, if you want one. Merge on entire.com or by merging into `main` and pushing it: CI runs the gate either way.
 
@@ -75,10 +80,10 @@ cd ai && sh .agents/setup
 
 - Git is read-only for an agent: it reads diffs, logs and status, and a person commits and pushes.
 - Entire's repository, trail, login and setup commands are yours. An agent reads trails, checkpoints and Brain, answers trail findings and records facts with `entire brain remember`; it suggests everything else.
-- `.claude/settings.json`, `.githooks/`, `.depot/workflows/ci.yml`, `.agents/siblings` and `.agents/setup` are rendered from `.agents/manifest.json`. Change the manifest and run `node ../ai/scripts/apply.mjs`, never the files themselves.
+- `.claude/settings.json`, `.githooks/`, `.depot/workflows/ci.yml`, `.depot/workflows/mirror.yml`, `.agents/siblings` and `.agents/setup` are rendered from `.agents/manifest.json`. Change the manifest and run `node ../ai/scripts/apply.mjs`, never the files themselves.
 - Personal settings go in `.claude/settings.local.json`, which is never committed.
 
-**Recorded sessions.** Entire records your agent sessions as checkpoints on your machine. Until the first release they are not pushed (`push_sessions: false`), so nothing recorded before it reaches a remote; after it, they will be pushed with your commits, where everyone who can read this repository can read them.
+**Recorded sessions.** Entire records your agent sessions as checkpoints and pushes them with your commits, where everyone who can read this repository can read them: that is what lets `entire search`, `entire experts` and a trail's resume work from any machine. Secrets and personal data are redacted on a best-effort basis. To keep yours on your machine, run `entire configure --local --skip-push-sessions` once.
 
 <!-- mountaya-ai:contributing:end -->
 

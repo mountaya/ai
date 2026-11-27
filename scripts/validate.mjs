@@ -18,25 +18,30 @@ const fail = (file, message) => errors.push(`${file}: ${message}`);
 const RETIRED = ["Outdoor Intelligence", "Outdoor Tiles", "Outdoor Map SDKs", "Map Embedding"];
 // Every Mountaya repository lives on Entire but the open-source libraries the
 // baseline's `forge.github` names. A GitHub link to any other one is dead, but a
-// mirror's (`forge.mirrors`) web address, which a package manager installs from.
-// One under the organisation's former name (`forge.githubFormer`) is flagged
-// wherever it points: GitHub redirects it only until another account takes it.
+// mirror's (`forge.mirrors`) web address, where a public repository is read and a
+// package manager installs it from. One under the organisation's former name
+// (`forge.githubFormer`) is flagged wherever it points: GitHub redirects it only until
+// another account takes it. A link to a page on Entire is flagged too: Entire's
+// repositories are private, and its pages open for their members alone.
 const FORGE = JSON.parse(fs.readFileSync(at("workspace/baseline.json"), "utf8")).forge;
 const organisation = (web) => new URL(web).pathname.replace(/^\/+|\/+$/g, "");
 const [GITHUB_ORG, GITHUB_FORMER_ORG] = [FORGE.githubWeb, FORGE.githubFormer].map(organisation);
-// What is wrong with each GitHub address the text names, one message each.
+// What is wrong with each GitHub address and each Entire link the text holds, one message each.
 function forgeFindings(text) {
-  return [...text.matchAll(new RegExp(`github\\.com([/:])(${GITHUB_ORG}|${GITHUB_FORMER_ORG})/([\\w.-]+)`, "g"))]
+  const entire = [...text.matchAll(/entire\.com\/et\/[\w./-]*/g)].map(
+    ([link]) => `links ${link}, a page on Entire that only the repository's members can open: name a public repository by its mirror, ${FORGE.githubWeb}/<repo>`,
+  );
+  return entire.concat([...text.matchAll(new RegExp(`github\\.com([/:])(${GITHUB_ORG}|${GITHUB_FORMER_ORG})/([\\w.-]+)`, "g"))]
     .map(([, separator, org, raw]) => [separator, org, raw.replace(/\.git$/, "").replace(/\.$/, "")])
     .flatMap(([separator, org, name]) => {
       if (!FORGE.github.includes(name) && !(separator === "/" && FORGE.mirrors.includes(name))) {
-        return [`names github.com${separator}${org}/${name}, which lives at ${FORGE.web}/${name}`];
+        return [`names github.com${separator}${org}/${name}, which lives on Entire, as ${FORGE.project}/${name}, and has no mirror there`];
       }
       if (org === GITHUB_FORMER_ORG) {
         return [`names github.com${separator}${org}/${name}, under the GitHub organisation's former name: name github.com${separator}${GITHUB_ORG}/${name}`];
       }
       return [];
-    });
+    }));
 }
 // The Tile API's layer catalog is /v1/tile-layers, under `tiles`. /v1/layers is the
 // Map Studio API's, under `publishing`, so the Tile API's host never answers it,
@@ -168,12 +173,15 @@ function walk(dir, match, found = []) {
 // so a skill a parser cannot read, or reads otherwise than its author wrote it, fails here
 // rather than being skipped wherever it is installed: a folded description whose first line is
 // indented deeper than the next ends there, and the line after it is no field. It is the one
-// dependency of this repository, which `npm ci` installs and `sh .agents/setup` runs.
+// dependency of this repository, which `npm ci` installs and `sh .agents/setup` runs. Another
+// repository runs this file too (platform's `make check`), from a checkout of this one that its CI
+// made and installed nothing in, so the command to run is named from where it was run.
 let yaml;
 try {
   yaml = await import("js-yaml");
 } catch {
-  console.error("validate: js-yaml is not installed, and the skills' frontmatter is read with it. Run `npm ci`.");
+  const here = path.relative(process.cwd(), ROOT) || ".";
+  console.error(`validate: js-yaml is not installed in ${here}, and the skills' frontmatter is read with it. Run \`npm ci --prefix ${here}\`.`);
   process.exit(1);
 }
 
@@ -353,16 +361,18 @@ function checkProse(file) {
   }
 }
 
-// The control for the forge rule: a GitHub link or clone of a repository that
-// moved fails it, and so does a mirror cloned over SSH and any address under the
-// organisation's former name; the libraries still on GitHub, a mirror's web
-// address, the bare organization and an Entire link pass it.
+// The control for the forge rule: a GitHub link or clone of a repository with no
+// mirror fails it, and so do an Entire link, a mirror cloned over SSH and any address
+// under the organisation's former name; the libraries still on GitHub, a mirror's web
+// address and the bare organization pass it.
 {
   // Spelled in two halves, so apply.mjs's forge check never reads these as links.
   const org = "github.com/" + GITHUB_ORG;
   const former = "github.com/" + GITHUB_FORMER_ORG;
   const shipped = [
-    `The versioned contract every surface is generated from: https://${org}/schemas`,
+    `The marketing site's source: https://${org}/website`,
+    // Spelled in two halves as well, so the Entire link is this fixture's alone.
+    "The schema source: https://entire" + ".com/et/mountaya/schemas (`graphql/data/`)",
     `git clone git@${org.replace("/", ":")}/sdk-typescript.git`,
     `git clone git@${org.replace("/", ":")}/sdk-swift.git`,
     `.package(url: "https://${former}/sdk-swift", from: "0.1.0")`,
@@ -370,10 +380,10 @@ function checkProse(file) {
   ];
   const through = [
     `The contract's \`$ref\`s point at https://raw.githubusercontent.com/${GITHUB_ORG}/helix.go/refs/tags/v0.28.0/`,
-    `https://${org}/helix.go and https://${org}/helix.ts.git`,
+    `https://${org}/helix.go and https://${org}/helix.go.git`,
+    `The versioned contract every surface is generated from: https://${org}/schemas`,
     `Follow https://${org} for the open-source libraries.`,
     `.package(url: "https://${org}/sdk-swift", from: "0.1.0")`,
-    "The schema source: https://entire.com/et/mountaya/schemas (`graphql/data/`)",
   ];
   const missed = shipped.filter((line) => forgeFindings(line).length !== 1);
   const flagged = through.filter((line) => forgeFindings(line).length !== 0);

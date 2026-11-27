@@ -19,8 +19,7 @@
     "sdk-kotlin",
     "sdk-swift",
     "sdk-dart",
-    "helix.go",
-    "helix.ts"
+    "helix.go"
   ],
   "private": [
     "platform",
@@ -29,13 +28,14 @@
     "gtm"
   ],
   "forge": {
-    "web": "https://entire.com/et/mountaya",
+    "project": "et/mountaya",
     "clone": "entire repo clone /et/mountaya",
     "github": [
-      "helix.go",
-      "helix.ts"
+      "helix.go"
     ],
     "mirrors": [
+      "ai",
+      "schemas",
       "sdk-swift",
       "sdk-kotlin",
       "sdk-dart",
@@ -43,7 +43,7 @@
     ],
     "githubWeb": "https://github.com/mountaya",
     "githubFormer": "https://github.com/mountayaapp",
-    "note": "Every Mountaya repository is an Entire-native repository in the mountaya project: its page is <web>/<repo> and a person clones it with `<clone>/<repo>`. The repositories in `github` are the open-source libraries that stay on GitHub, at <githubWeb>/<repo>. The repositories in `mirrors` are Entire-native too, and each is mirrored read-only to GitHub at that address, where a package manager that resolves a Git address (SwiftPM) installs it from, and where a registry's page (npm, Maven Central, pub.dev) sends its readers: a committed file may name the mirror by its `https` address, never over SSH, and its source, changes and clones stay on Entire. Nothing pushes to a mirror by hand: `.depot/workflows/mirror.yml`, rendered into the mirrored repository from its manifest's `mirror`, pushes its `main` and its release tags there from Depot CI, on every push of `main` and of every release tag. `githubFormer` is the organisation's address before it was renamed: GitHub redirects it only until another account takes the name, so a committed file naming it is flagged, with the address under <githubWeb> that replaced it."
+    "note": "Every Mountaya repository is an Entire-native repository in the mountaya project, private to its members: its key is <project>/<repo> (what `depot ci run list --repo` and `entire` take) and a person clones it with `<clone>/<repo>`. No committed file links an Entire page, which only a member can open: a public repository is named by its GitHub address, a private one by its clone command or its key. The repositories in `github` are the open-source libraries that stay on GitHub, at <githubWeb>/<repo>. The repositories in `mirrors` are the public ones: Entire-native too, each mirrored read-only to GitHub at that address, where a reader opens it, where a package manager that resolves a Git address (SwiftPM) installs it from, and where a registry's page (npm, Maven Central, pub.dev) sends its readers. A committed file names the mirror by its `https` address, never over SSH, and its source, changes and clones stay on Entire. Nothing pushes to a mirror by hand: `.depot/workflows/mirror.yml`, rendered into the mirrored repository from its manifest's `mirror`, pushes its `main` and its release tags there from Depot CI, on every push of `main` and of every release tag. `githubFormer` is the organisation's address before it was renamed: GitHub redirects it only until another account takes the name, so a committed file naming it is flagged, with the address under <githubWeb> that replaced it."
   },
   "siblings": {
     "published": [
@@ -53,6 +53,15 @@
     ],
     "registryVariable": "SIBLINGS_REGISTRY",
     "note": "CI never clones a sibling from Entire: a Depot CI job's token reaches only the repository it runs for, and Entire answers git with no token at all. So the CI of each repository in `published`, those another repository lists in its `siblings`, publishes every pushed commit as a git bundle to Depot's registry, which every job of the organisation reaches with the token Depot CI injects. A repository reading one fetches the bundle of the commit its siblings.lock pins. The registry's address is the Depot CI variable `registryVariable`, `<org-id>.registry.depot.dev/siblings`, so no public file names the organisation."
+  },
+  "release": {
+    "hub": "platform",
+    "tasks": [
+      "version",
+      "release"
+    ],
+    "keychainService": "mountaya-release",
+    "note": "Every public repository, those in `forge.mirrors`, releases from the hub's `mise run release`, which follows the pins: the repositories no other pins first, the SDKs one at a time (their suites take the whole machine), then the hub and the website, whose push of `main` ships them. Each one answers to the same `tasks`: `version <X.Y.Z>` writes the release into its files, and an agent may run it; `release <X.Y.Z>`, a person's, tags the pushed commit CI passed, publishes what a registry lacks and waits for the mirror, reading every step's state from the remotes and the registries, so that run again it resumes where it stopped. Where a part of the gate never runs in CI (a device, an Xcode build), the repository's `ci:local` task runs it, and the release runs it on the commit it tags. Credentials come from the macOS Keychain, service `keychainService`, are asked for where missing, and are never written to a file. scripts/lib/release.sh, rendered into each of these repositories, holds what their release scripts share."
   },
   "marketplaces": {
     "mountaya": {
@@ -83,8 +92,8 @@
       "script": "curl -fsSL https://entire.com/install.sh | bash"
     },
     "note": "Checkpoints hold full agent transcripts. Every Mountaya repository pushes them with its commits, so `entire search`, `entire experts` and a trail's resume work from any machine; a pushed checkpoint is readable by everyone who can read the repository, so redaction below applies to all of them. A standalone repository (workspace/standalone.json), public on GitHub, never pushes them.",
-    "pushSessions": false,
-    "pushSessionsNote": "Off until the first release (decided 2026-10-31): checkpoints are recorded and stay on the machine, so nothing recorded before the launch reaches a remote. Set it back to true after the release and run `make apply`; a standalone repository never pushes either way.",
+    "pushSessions": true,
+    "pushSessionsNote": "On since 2026-11-27, once every Entire repository is private: a pushed checkpoint is readable by everyone who can read the repository, so the redaction below applies to all of them. It was off until the first release (decided 2026-10-31), so the first push of each repository after it uploads the checkpoints recorded before. A standalone repository never pushes either way.",
     "commitLinking": "always",
     "telemetry": false,
     "redaction": {
@@ -177,7 +186,22 @@
       "Bash(depot ci cancel:*)",
       "Bash(depot ci secrets:*)",
       "Bash(depot ci vars:*)",
-      "Bash(depot ci migrate:*)"
+      "Bash(depot ci migrate:*)",
+      "Bash(mise run release:*)",
+      "Bash(bash scripts/release.sh:*)",
+      "Bash(mise r release:*)",
+      "Bash(mise tasks run release:*)",
+      "Bash(bash ./scripts/release.sh:*)",
+      "Bash(node scripts/release.mjs run:*)",
+      "Bash(npm publish:*)",
+      "Bash(npx changeset publish:*)",
+      "Bash(dart pub publish:*)",
+      "Bash(flutter pub publish:*)",
+      "Bash(./gradlew publish:*)",
+      "Bash(./gradlew publishAllPublicationsToReleaseRepository:*)",
+      "Bash(bash scripts/central-upload.sh:*)",
+      "Bash(security find-generic-password:*)",
+      "Bash(security dump-keychain:*)"
     ],
     "allow": [
       "Bash(mise run ci:quick)",
@@ -261,10 +285,11 @@
   ],
   "memory": [
     "Start a substantial task with `entire brain brief \"<task>\" --json`. Look for earlier work with `entire search \"<topic>\" --compact`, and across every Mountaya repository with `entire brain workspace query mountaya \"<query>\"`.",
-    "Record a decision, gotcha or invariant the code cannot show with `entire brain remember \"<fact>\" --kind decision|gotcha|invariant --path <path>`, and read them back with `entire brain recall \"<query>\"`. A fact about the repository goes to Brain, which every agent shares; an agent's own memory is for the person's preferences.",
+    "Record a decision, gotcha or invariant the code cannot show with `entire brain remember \"<fact>\" --kind decision|gotcha|invariant`, and read them back with `entire brain recall \"<query>\"`. `--path` takes a taxonomy path (`architecture.billing.decision`), never a file; `recall --locus <file or symbol>` narrows to code. A fact about the repository goes to Brain, which every agent shares; an agent's own memory is for the person's preferences.",
+    "Brain records into the repository the command runs in, and Entire records a session in the repository its working directory is in. So a session that changes a sibling works inside it: `cd ../<repo>` stays there for a session that lists it among its working directories, as platform's lists every sibling, Entire then records the session there too, and the commit the person makes there links its checkpoint. Read the sibling's AGENTS.md before changing it, since its rules do not load from here. A fact about a sibling is recorded from inside it (`cd ../<repo> && entire brain remember ...`), and one that holds in every repository with `--global`.",
     "Before changing a line you do not understand, ask `entire why <file>:<line>`: it names the commit, the checkpoint and the prompt behind it.",
     "Brain and checkpoints say what was decided and what went wrong before. Current source and a passing test outrank both.",
-    "`entire brain setup` without `--no-backfill --no-daemon` installs a background service and spends model tokens distilling past sessions. Choose that deliberately."
+    "`entire brain setup` without `--no-backfill --no-daemon` installs a background service and spends model tokens distilling past sessions. Choose that deliberately: `entire brain workspace watch mountaya` keeps every brain of the workspace fresh and spends none."
   ],
   "gitignore": [
     ".claude/settings.local.json",

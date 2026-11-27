@@ -73,7 +73,7 @@ Every `401` carries the same message and a `WWW-Authenticate` header naming the 
 
 On the Data API, `extensions.code` is always a member of the schema's `ErrorCode` enum, apart from the few codes the GraphQL protocol answers before any field runs, which the `mountaya-data-api` skill lists.
 
-This table is a snapshot of contract `v0.9.0`, taken 2026-11. Each surface's own enum is authoritative: the `ErrorCode` enum in the Data API schema, and `errors[].extensions.code` in `openapi/api.yaml` and `openapi/tiles.yaml` at https://entire.com/et/mountaya/schemas. Switch on each surface's own set, not on the union.
+This table is a snapshot of contract `v0.9.0`, taken 2026-11. Each surface's own enum is authoritative: the `ErrorCode` enum in the Data API schema, and `errors[].extensions.code` in `openapi/api.yaml` and `openapi/tiles.yaml` at https://github.com/mountaya/schemas. Switch on each surface's own set, not on the union.
 
 `NOT_FOUND` is what a resource you may not view answers, the same as one that does not exist. Never tell a user "you lack access" on a 404: the two cases are indistinguishable by design.
 

@@ -28,3 +28,12 @@ run = "node scripts/validate.mjs"
 [tasks.test]
 description = "The hook, setup and helper fixture tests"
 run = "make test"
+
+# A release of ai, from the hub's `mise run release` or on its own (ai/workspace/baseline.json `release`).
+[tasks.version]
+description = "Writes a release into the files: VERSION and every manifest that names it (an agent may run it)"
+run = "bash scripts/version.sh"
+
+[tasks.release]
+description = "Tags the pushed commit CI passed v<version>, pushes the tag to Entire and waits for the mirror; resumes when run again (a person's)"
+run = "bash scripts/release.sh"

@@ -2,14 +2,14 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "displayName": "Mountaya",
   "name": "mountaya",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Build with Mountaya: skills for Map Publishing, Embedded Studio in TypeScript, SDKs & Elements in TypeScript, Swift, Kotlin and Dart, the Data API, the MCP Server and the Tile API, plus authentication and webhooks, and the Mountaya MCP Server itself.",
   "author": {
     "name": "Mountaya",
     "url": "https://www.mountaya.com"
   },
   "homepage": "https://docs.mountaya.com/en/tools/ai-agents/",
-  "repository": "https://entire.com/et/mountaya/ai",
+  "repository": "https://github.com/mountaya/ai",
   "license": "MIT",
   "keywords": [
     "mountaya",

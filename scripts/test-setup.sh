@@ -81,7 +81,12 @@ case "\$1 \${2:-}" in
     case "\$3" in
       list) cat "$SCRATCH/workspaces" 2>/dev/null || echo '[]' ;;
       create) echo '"mountaya"' >"$SCRATCH/workspaces" ;;
-      add) echo "\$5" >>"$SCRATCH/workspaces" ;;
+      add)
+        echo "\$5" >>"$SCRATCH/workspaces"
+        # As the real one does: the member, in the workspace's own manifest.
+        mkdir -p "$SCRATCH/plugins/data/brain/workspaces/mountaya"
+        printf '{"repos":[{"repo_key":"et/mountaya/sample","local_path_hint":"%s"}]}\n' "\$5" >"$SCRATCH/plugins/data/brain/workspaces/mountaya/workspace.json"
+        ;;
     esac
     ;;
 esac
@@ -123,6 +128,7 @@ chmod +x "$BIN"/*
 # --- The repository ------------------------------------------------------------------
 
 "$REAL_GIT" init -q -b main "$REPO"
+"$REAL_GIT" -C "$REPO" remote add origin entire://forge.example/et/mountaya/sample
 mkdir -p "$REPO/.agents"
 cat >"$REPO/.agents/manifest.json" <<'JSON'
 {
@@ -173,7 +179,8 @@ report 'apply.mjs renders the settings back after Entire' "$(jq -e '.commit_link
 report 'Claude Code gets the marketplace' "$(grep -q "claude plugin marketplace add $WORK/ai" "$LOG" && echo yes || echo no)"
 report 'Codex gets the skills for the user, never the repository' "$(grep -q '^npx -y skills add .* -g -y -a codex' "$LOG" && echo yes || echo no)" "$(grep '^npx' "$LOG")"
 report 'Brain is set up without the token-spending backfill' "$(grep -q 'brain setup --no-backfill --no-daemon' "$LOG" && echo yes || echo no)"
-report 'apply.mjs renders AGENTS.md back once every step ran, after Brain wrote its guide into it' "$(! grep -q 'entire-agent' "$REPO/AGENTS.md" && grep -q 'The agent setup matches .agents/manifest.json' "$SCRATCH/out" && echo yes || echo no)" "$(cat "$REPO/AGENTS.md"; grep -A3 'agent setup' "$SCRATCH/out")"
+report 'apply.mjs renders AGENTS.md back once every step ran, after Brain wrote its guide into it' "$(! grep -q 'Read .entire/agent-guide.md first' "$REPO/AGENTS.md" && grep -q 'The agent setup matches .agents/manifest.json' "$SCRATCH/out" && echo yes || echo no)" "$(cat "$REPO/AGENTS.md"; grep -A3 'agent setup' "$SCRATCH/out")"
+report 'and its own memory section stands in the marker Brain reads, once' "$([ "$(grep -c '<!-- entire-agent:begin -->' "$REPO/AGENTS.md")" = 1 ] && grep -A1 '<!-- entire-agent:begin -->' "$REPO/AGENTS.md" | grep -q '### Memory of past work' && echo yes || echo no)" "$(grep -n 'entire-agent' "$REPO/AGENTS.md")"
 report 'the repository joins the mountaya workspace' "$(grep -q "brain workspace add mountaya $REPO" "$LOG" && echo yes || echo no)"
 report 'mise installs the pinned toolchain first' "$(grep -q '^mise install' "$LOG" && echo yes || echo no)" "$(grep '^mise' "$LOG")"
 report 'the toolchain runs on mise, with the values .env.sample holds' "$(grep -q '^mise exec -- sh -c' "$LOG" && [ "$(cat "$REPO/toolchain.log" 2>/dev/null)" = 'toolchain bar' ] && echo yes || echo no)" "$(cat "$REPO/toolchain.log" 2>/dev/null)"
@@ -187,6 +194,13 @@ after=$(changes | wc -l | tr -d ' ')
 report 'a second --yes run changes nothing' "$([ $rc -eq 0 ] && [ "$before" = "$after" ] && [ "$(wc -l <"$REPO/toolchain.log" | tr -d ' ')" = 1 ] && echo yes || echo no)" "exit $rc, $before then $after calls"
 setup --check
 report 'and --check then passes' "$([ $? -eq 0 ] && echo yes || echo no)" "$(grep -E '✗' "$SCRATCH/out")"
+
+# A clone with no origin on Entire has nowhere to push its sessions: --check says how to make one.
+"$REAL_GIT" -C "$REPO" remote set-url origin git@example.com:acme/sample.git
+setup --check
+rc=$?
+report 'a clone whose origin is not on Entire is told to create its repository there' "$([ $rc -eq 1 ] && grep -q "origin is git@example.com:acme/sample.git: create the repository with \`entire repo create sample --project mountaya\`" "$SCRATCH/out" && echo yes || echo no)" "exit $rc: $(grep 'origin' "$SCRATCH/out")"
+"$REAL_GIT" -C "$REPO" remote set-url origin entire://forge.example/et/mountaya/sample
 
 # Outside a git work tree the stub stops before anything, naming the clone command.
 NOGIT="$SCRATCH/nogit"
@@ -202,7 +216,7 @@ report 'the stub runs the setup from ../ai, on the Node its mise.toml pins' "$(g
 
 echo
 echo "setup.mjs: a standalone repository, which lives on GitHub"
-SA="$WORK/helix.ts"
+SA="$WORK/helix.go"
 "$REAL_GIT" init -q -b main "$SA"
 mkdir -p "$SA/.entire"
 printf '{"enabled":true}\n' >"$SA/.entire/settings.json"
