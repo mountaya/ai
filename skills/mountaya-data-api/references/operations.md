@@ -1,6 +1,6 @@
 # Data API operations: arguments, bounds and reading rules
 
-Read the section for an operation before writing a query for it. Bounds and defaults are a snapshot of contract `v0.9.0` taken 2026-11. The schema states every one of them in its field descriptions, so confirm with `python3 scripts/introspect.py` or https://docs.mountaya.com/en/apis/data/explorer/ before relying on a number.
+Read the section for an operation before writing a query for it. Bounds and defaults are a snapshot of contract `v0.10.0` taken 2026-11. The schema states every one of them in its field descriptions, so confirm with `python3 scripts/introspect.py` or https://docs.mountaya.com/en/apis/data/explorer/ before relying on a number.
 
 ## Contents
 
