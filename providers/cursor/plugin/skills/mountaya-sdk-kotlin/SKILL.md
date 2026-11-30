@@ -21,7 +21,7 @@ Five Gradle modules released together: a typed client for every Mountaya API, it
 
 ## Pinned facts
 
-- **Install.** From Maven Central, under the `com.mountaya` namespace: `com.mountaya:mountaya-client`, `com.mountaya:mountaya-admin`, `com.mountaya:mountaya-geo`, `com.mountaya:mountaya-elements` and `com.mountaya:mountaya-navigation`, at one version. `0.1.0`, the first release, is the current one as of 2026-11, and every coordinate below names it. A Kotlin Multiplatform build resolves each target's variant from that one coordinate, and a build declares only the modules it uses.
+- **Install.** From Maven Central, under the `com.mountaya` namespace: `com.mountaya:mountaya-client`, `com.mountaya:mountaya-admin`, `com.mountaya:mountaya-geo`, `com.mountaya:mountaya-elements` and `com.mountaya:mountaya-navigation`, at one version. `0.2.0` is the current one as of 2026-12, and every coordinate below names it. A Kotlin Multiplatform build resolves each target's variant from that one coordinate, and a build declares only the modules it uses.
 - **Toolchain and targets.** A consumer compiles with Kotlin 2.4 or newer, and its jvm and Android code targets Java 17 or newer. `mountaya-client`, `mountaya-admin`, `mountaya-geo` and `mountaya-elements` are Kotlin Multiplatform, for the jvm, Android and iOS (`iosArm64` and `iosSimulatorArm64`); `mountaya-navigation` is Android's alone. As a snapshot of `0.1.0` taken 2026-11, the Android modules run from API level 24 and ask an app to compile against API level 37 or newer. The modules' published metadata is the authority.
 - **One package per module.** Every public name of a module is in the one package named after it, `com.mountaya.client`, `com.mountaya.admin`, `com.mountaya.geo`, `com.mountaya.elements` or `com.mountaya.navigation`, and the types printed from the contract sit beside the client's, the admin unit's and Geo's, in `com.mountaya.client.generated` (`RestSchema`, `DataSchema`, `TileSchema`, `SCHEMA_VERSION` and `MODEL_DIGEST`, the contract tag and the digest of the exact model the client was printed from), `com.mountaya.admin.generated` (`AdminSchema`, `WebhookEvent`) and `com.mountaya.geo.generated` (`ElementTokens`).
 - **Five questions, five modules.** `mountaya-client` gets Mountaya data. `mountaya-admin` runs an organization from a server: its session tokens' mint, its keys, members, invitations, billing and webhook endpoints, and the verification of a webhook delivery; an app that draws a map, edits an itinerary or queries the Data API leaves it out. `mountaya-geo` holds what Mountaya decides about it (units and formatting, the elevation profile, the camera, the search and its engine, navigation's rules) and calls nothing. `mountaya-navigation` follows a route on an Android device. `mountaya-elements` shows it: a map engine on every target, and on Android the map and the composables over it.
@@ -64,23 +64,23 @@ The modules' coordinates, as the README writes them, with `mavenCentral()` among
 
 <!-- kotlin:skip a build script, as the README's install lines are -->
 ```kotlin
-implementation("com.mountaya:mountaya-client:0.1.0")
-implementation("com.mountaya:mountaya-geo:0.1.0")
-implementation("com.mountaya:mountaya-elements:0.1.0")
+implementation("com.mountaya:mountaya-client:0.2.0")
+implementation("com.mountaya:mountaya-geo:0.2.0")
+implementation("com.mountaya:mountaya-elements:0.2.0")
 ```
 
 A server, or an app that manages its organization, adds the admin unit, which brings `mountaya-client` with it:
 
 <!-- kotlin:skip a build script, as the README's install lines are -->
 ```kotlin
-implementation("com.mountaya:mountaya-admin:0.1.0")
+implementation("com.mountaya:mountaya-admin:0.2.0")
 ```
 
 An Android app that navigates adds `mountaya-navigation` to its Android dependencies, and no build setting of its own:
 
 <!-- kotlin:skip a build script, as the README's install lines are -->
 ```kotlin
-implementation("com.mountaya:mountaya-navigation:0.1.0")
+implementation("com.mountaya:mountaya-navigation:0.2.0")
 ```
 
 ## A first program

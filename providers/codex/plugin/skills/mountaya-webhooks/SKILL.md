@@ -31,7 +31,7 @@ Every change Mountaya keeps in an organization is recorded as a webhook event, a
 - **Who manages them.** An owner or an admin, signed in to Mountaya's web application, or through the API with a publishable key carrying `management` and a session token naming that owner or admin. Keys and tokens: the `mountaya-auth` skill.
 - **Every SDK keeps webhooks in its admin unit**, which an app that draws a map or navigates never links. Import the unit on the server that receives and manages them.
 - **TypeScript.** `constructWebhookEvent(rawBody, signatureHeader, secret, { toleranceSeconds, now })`, imported from `@mountaya/client/admin`, checks the signature and the timestamp over the raw body before anything is parsed, and returns the typed event. The operations are `new MountayaAdmin(mountaya).webhooks`, with `MountayaAdmin` from the same entry (`mountaya-sdk-typescript` skill).
-- **Swift, Kotlin and Dart.** The native SDKs, each published at `0.1.0`, do the same on a server, each answering a typed `WebhookEvent`:
+- **Swift, Kotlin and Dart.** The native SDKs, each published at `0.2.0`, do the same on a server, each answering a typed `WebhookEvent`:
   - Swift: `constructWebhookEvent(rawBody:signatureHeader:secret:tolerance:now:)` from the `MountayaAdmin` product, on macOS or Linux only.
   - Kotlin: `constructWebhookEvent(rawBody, signatureHeader, secret, tolerance, now)` from the `mountaya-admin` artifact (`com.mountaya.admin`), on the jvm only.
   - Dart: `constructWebhookEvent(rawBody, signatureHeader, secret, tolerance:, now:)` from `package:mountaya_admin`, on the Dart VM only.

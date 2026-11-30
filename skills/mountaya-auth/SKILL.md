@@ -91,7 +91,7 @@ Tokens are cached in `~/.cache/mountaya/` (override with `MOUNTAYA_CACHE_DIR`) a
 Use the SDK instead of writing the refresh loop by hand. The mint is an admin operation, so it lives in each SDK's admin unit, imported on the server only, and an app never links it.
 
 - **TypeScript:** on the server, `new MountayaAdmin(mountaya).sessions.postSession`, with `MountayaAdmin` from `@mountaya/client/admin`; in the app, the `SessionTokenEngine` (`mountaya-sdk-typescript` skill).
-- **Swift, Kotlin and Dart**, each published at `0.1.0`: on the server, `client.admin.sessions.postSession`, once the admin unit is imported (the `MountayaAdmin` product, the `mountaya-admin` artifact, or `package:mountaya_admin`); in the app, `SessionTokenEngine` (`mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills).
+- **Swift, Kotlin and Dart**, each published at `0.2.0`: on the server, `client.admin.sessions.postSession`, once the admin unit is imported (the `MountayaAdmin` product, the `mountaya-admin` artifact, or `package:mountaya_admin`); in the app, `SessionTokenEngine` (`mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills).
 
 Each native SDK's README runs a sample of exactly this split: Trail, with its local session server (`mise run trail:session`).
 

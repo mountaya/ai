@@ -40,9 +40,9 @@ Tiles for a renderer you already run. The Tile API serves a specification that s
 | Render in deck.gl | `MVTLayer` and `TileLayer` over the same templates | https://docs.mountaya.com/en/apis/tiles/integration/ |
 | No renderer of your own at all | The Map Publishing iframe | `mountaya-map-publishing` skill |
 | Skip the wiring in TypeScript or React | `@mountaya/elements`, which reads the layer catalog and the specifications and attaches the credential for you | `mountaya-sdk-typescript` skill |
-| Skip the wiring in a SwiftUI app on iPhone or iPad | `MapEngine` and `MapView` from `MountayaElements`, the Swift SDK's, published at `0.1.0`, which do the same over MapLibre Native | `mountaya-sdk-swift` skill |
-| Skip the wiring in a Compose app on Android | `MapEngine` and the `MapView` composable from `mountaya-elements`, the Kotlin SDK's, published at `0.1.0`, which do the same over MapLibre Native | `mountaya-sdk-kotlin` skill |
-| Skip the wiring in a Flutter app on Android or iOS | `MapEngine` and the `MapView` widget from `mountaya_elements_flutter`, the Dart SDK's, published at `0.1.0`, which do the same over MapLibre Native | `mountaya-sdk-dart` skill |
+| Skip the wiring in a SwiftUI app on iPhone or iPad | `MapEngine` and `MapView` from `MountayaElements`, the Swift SDK's, published at `0.2.0`, which do the same over MapLibre Native | `mountaya-sdk-swift` skill |
+| Skip the wiring in a Compose app on Android | `MapEngine` and the `MapView` composable from `mountaya-elements`, the Kotlin SDK's, published at `0.2.0`, which do the same over MapLibre Native | `mountaya-sdk-kotlin` skill |
+| Skip the wiring in a Flutter app on Android or iOS | `MapEngine` and the `MapView` widget from `mountaya_elements_flutter`, the Dart SDK's, published at `0.2.0`, which do the same over MapLibre Native | `mountaya-sdk-dart` skill |
 
 ## Integration recipe
 

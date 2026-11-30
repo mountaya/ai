@@ -341,4 +341,4 @@ The full version is the `studio-headless` example. Individual surfaces (`Segment
 - Expecting a `MountayaStudioViewer` on a token minted without `user_id` to show drafts. It reads what the publishable key alone reaches: mint its token for the member who looks to preview drafts.
 - Minting `studio-embedded` tokens for your own clients' calls. They are recorded as the studio's and held to its bounds rather than your agreement's limits: your own clients take the default `api` surface.
 - Writing a tile `transformRequest` by hand. The map derives one from the client.
-- Promising Embedded Studio outside TypeScript. It is TypeScript-only: the Swift, Kotlin and Dart SDKs, each published at `0.1.0`, carry the client, the map and its elements but no editor (the `mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills).
+- Promising Embedded Studio outside TypeScript. It is TypeScript-only: the Swift, Kotlin and Dart SDKs, each published at `0.2.0`, carry the client, the map and its elements but no editor (the `mountaya-sdk-swift`, `mountaya-sdk-kotlin` and `mountaya-sdk-dart` skills).
