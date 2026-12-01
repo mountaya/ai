@@ -32,7 +32,7 @@ Read this before drawing a map, an elevation profile or a table with `@mountaya/
 ## A map
 
 ```bash
-npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.18.0 react
+npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.20.0 react
 ```
 
 ```tsx
@@ -182,7 +182,7 @@ Embedded Studio is the course editor running inside your own product, delivered 
 npm install @mountaya/studio-react @mountaya/studio \
   @mountaya/elements-react @mountaya/elements \
   @mountaya/client-react @mountaya/client \
-  @tanstack/react-query maplibre-gl@6.18.0 react
+  @tanstack/react-query maplibre-gl@6.20.0 react
 ```
 
 Import the one stylesheet once, where the application mounts. It carries the design system and the whole family, so there is nothing else to import:

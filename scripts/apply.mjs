@@ -3671,7 +3671,7 @@ function checkToolchain(repo, manifest) {
 // clone line naming its GitHub address is dead. Only addresses are matched: a Go
 // import path names a module, not a place to fetch it from. An address under the
 // organisation's former name is flagged wherever it points, with the one that replaced it.
-const FORGE_SKIP = new Set([".git", "node_modules", ".entire", ".codegraph", "worktrees", "dist", "build", "coverage", ".turbo"]);
+const FORGE_SKIP = new Set([".git", "node_modules", ".entire", ".codegraph", "worktrees", "dist", "build", "coverage"]);
 
 function trackedFiles(repo) {
   if (isGitRepository(repo)) {

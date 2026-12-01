@@ -2,14 +2,14 @@
 name: typescript-conventions
 description: >-
   The TypeScript conventions every Mountaya repository shares: Google style with one deviation
-  (double quotes), Zod-first types, no `any`, named exports only, Biome never ESLint, and how
+  (double quotes), Zod-first types, no `any`, named exports only, Vite+ never ESLint, and how
   comments and test names are worded. Use when writing or reviewing any .ts/.tsx file, choosing
   between `interface` and `type`, naming anything, or running the lint gate. SKIP for the rule set
   of the file you are in when a repo-local rule (`.agents/rules/*.md`) covers it, because the
   repository's copy is scoped and wins. SKIP for React render/performance (use
   `vercel-react-best-practices`) and component prop-API shape (use `vercel-composition-patterns`).
 metadata:
-  version: "1.1.2"
+  version: "1.2.0"
 ---
 
 # Mountaya TypeScript conventions
@@ -64,8 +64,8 @@ is alphabetical in the code is alphabetical in the comment that describes it.
 - Blank line **before** a `return`/`throw` when it is not the only statement in its block.
 - Blank line **after** a control-flow block (`if`/`for`/`while`/`switch`/`try`) when more follows.
 - Blank line between logical groups (declarations vs. the work that consumes them).
-- No blank line at the literal first/last line of a function body (Google). Biome preserves single
-  blank lines, so these survive the lint gate.
+- No blank line at the literal first/last line of a function body (Google). The formatter preserves
+  single blank lines, so these survive the lint gate.
 
 ## Types: Zod-first
 
@@ -109,7 +109,7 @@ is alphabetical in the code is alphabetical in the comment that describes it.
 
 ## Quotes: DOUBLE (the one deviation from Google)
 
-Keep **double quotes** (the Biome default). Do NOT set `quoteStyle: "single"`. Google rule 49 is
+Keep **double quotes** (the formatter's default). Do NOT set `singleQuote: true`. Google rule 49 is
 overridden in every Mountaya tree.
 
 ## Prose
@@ -117,18 +117,25 @@ overridden in every Mountaya tree.
 Never an em dash in authored prose: comments, docs, commit bodies and UI copy alike. Use a
 comma, a colon, parentheses or a full stop.
 
-## Lint: Biome, and `lint` is not `format`
+## Lint: Vite+, and `lint` is not `format`
 
-- Lint is **Biome**, run through the repository's own `npm run lint`. **Never ESLint**, and never
-  a bare `npx biome` or `npx turbo`, because the repository script is the gate and it is the only
-  invocation whose scope and config match what CI runs. Formatting the one file you just wrote
-  is a repair, not a gate, and may call the workspace's pinned Biome directly.
+- Where a repository runs **Vite+** (`vite-plus` in its `package.json`), one tool is the toolchain:
+  `vp check` formats (Oxfmt) and lints (Oxlint), `vp test` is Vitest, `vp pack` builds a library,
+  `vp build` and `vp dev` are Vite, and `vp run` is the task runner. There is no `vite` command.
+  Tests import from `vite-plus/test` and configurations from `vite-plus`. `vite-plus` is pinned
+  exactly, and `vite` is the core it names, under an alias: one version moves both.
+- Lint and tests run through the repository's own `npm run lint` and `npm test`. **Never ESLint**, and
+  never a bare `npx vp check` or `npx vp run` as the gate, because the repository script is the gate
+  and it is the only invocation whose scope and config match what CI runs. Formatting the one file
+  you just wrote is a repair, not a gate, and may call the workspace's `vp fmt` directly.
+- **`vp fmt` and `vp lint --fix` write.** In a gate only `vp check` and `vp fmt --check` report.
 - **`lint` reports, `format` repairs.** Keep them separate. A gate that applies every safe fix and
   then exits 0 repairs a formatting or import-order violation inside the runner, throws it away
   with the runner, and leaves the violation on the branch. If a generator or a script needs to
   write formatted output, it runs the repository's `format` script, not a narrower subset of it,
   which drifts from the gate on the next format.
-- **Turbo caches a green result.** A `lint` that passes immediately after a failing one may be
-  replaying the cache; re-run with `TURBO_FORCE=1` before believing it.
-- **`noUnusedImports` is a warning, not an error.** The gate passes over dead imports, so a count
-  taken from lint output is not a count of what is used.
+- **A task runner caches a green result.** A `lint` that passes immediately after a failing one may be
+  replaying the cache: run it again with the cache off (`GATE_CACHE=off` where the repository's gate
+  goes through a guard around `vp run`) before believing it.
+- **A rule is excused by name and with a reason**: `// oxlint-disable-next-line <rule> -- why`. A
+  directive nothing needs is itself an error.

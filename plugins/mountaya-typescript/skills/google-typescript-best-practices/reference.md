@@ -44,7 +44,7 @@ import "./side-effect";             // side-effect only
 
 `[Mountaya]` `verbatimModuleSyntax` is on: a type-only import **must** say `import type`. This
 is not cosmetic. A value import pulls a runtime dependency, and that can drag a renderer into
-a package whose boundary test forbids one. Import *order* is Biome's (`biome.json`):
+a package whose boundary test forbids one. Import *order* is the formatter's (`sortImports`):
 builtins, third-party, `@mountaya/*`, relative. Never hand-sort.
 
 ### Exports
@@ -299,7 +299,7 @@ variable per declaration, no `let a = 1, b = 2`.
   therefore falsy. Compare explicitly.
 - Template literals over multi-part concatenation. No line continuations (a trailing
   backslash inside a string literal).
-- `[Mountaya]` Double quotes, per Biome. Google's single-quote rule does not apply.
+- `[Mountaya]` Double quotes, the formatter's default. Google's single-quote rule does not apply.
 
 ### Objects and arrays
 

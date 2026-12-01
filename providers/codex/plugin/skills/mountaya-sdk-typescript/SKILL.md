@@ -55,13 +55,13 @@ Six npm packages: a typed client for every Mountaya API, elements that draw the 
 npm install @mountaya/client
 
 # A map with controls, in React.
-npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.18.0 react
+npm install @mountaya/elements-react @mountaya/elements @mountaya/client maplibre-gl@6.20.0 react
 
 # Embedded Studio.
 npm install @mountaya/studio-react @mountaya/studio \
   @mountaya/elements-react @mountaya/elements \
   @mountaya/client-react @mountaya/client \
-  @tanstack/react-query maplibre-gl@6.18.0 react
+  @tanstack/react-query maplibre-gl@6.20.0 react
 ```
 
 ## A first program

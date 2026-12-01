@@ -103,9 +103,9 @@
       "category": "development",
       "keywords": [
         "typescript",
-        "biome",
         "conventions",
-        "style-guide"
+        "style-guide",
+        "vite-plus"
       ]
     }
   ]

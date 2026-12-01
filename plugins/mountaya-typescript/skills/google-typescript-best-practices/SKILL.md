@@ -4,7 +4,7 @@ description: Google's TypeScript Style Guide as Mountaya applies it, plus the fo
 license: Apache-2.0
 metadata:
   source: https://google.github.io/styleguide/tsguide.html
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Google TypeScript style, as Mountaya applies it
@@ -23,8 +23,8 @@ Four rules differ from Google, each for a stated reason. Everything else in
 
 | Google says | Mountaya | Why |
 |---|---|---|
-| Single quotes | **Double quotes** | Biome's default. Formatting is delegated to a formatter, not to reviewers. `npm run format` is the arbiter. |
-| 80-column lines | **100 columns** | `biome.json`. Same reason. |
+| Single quotes | **Double quotes** | The formatter's default. Formatting is delegated to a formatter, not to reviewers. `npm run format` is the arbiter. |
+| 80-column lines | **100 columns** | `printWidth` in the formatter's configuration. Same reason. |
 | `@ts-expect-error` *may* be used in tests | **Never, tests included** | A suppression over-matches. Keep `@ts-expect-error` and `as any` both at zero. |
 | `unknown` over `any` | **Neither, as a shortcut** | `any` is banned outright. `unknown` is legitimate *only* at a genuine boundary (a parsed response, a third-party callback) and must be narrowed in the same expression. A field typed `unknown` in a published interface is a bug: it un-checks every consumer. |
 
@@ -84,8 +84,8 @@ accepts a missing field.
   into a package that must not have one.
 - **Relative imports within a package**, and keep the `../../../` count low. Cross-package
   goes through the package name, so it resolves the way a consumer's will.
-- Import order is Biome's, configured in `biome.json`: node builtins, third-party,
-  `@mountaya/*`, then relative. Do not hand-sort.
+- Import order is the formatter's, configured where the repository configures it (`sortImports`):
+  node builtins, third-party, `@mountaya/*`, then relative. Do not hand-sort.
 
 ### Naming
 

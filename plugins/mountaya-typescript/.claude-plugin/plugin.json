@@ -12,9 +12,9 @@
   "license": "MIT",
   "keywords": [
     "typescript",
-    "biome",
     "conventions",
-    "style-guide"
+    "style-guide",
+    "vite-plus"
   ],
   "repository": "https://github.com/mountaya/ai"
 }
