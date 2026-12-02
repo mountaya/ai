@@ -2557,7 +2557,9 @@ printf 'mise %s CI=%s secret=%s\n' "$*" "${CI:-}" "${HP_SECRET:-}" >>"$HP_STATE/
 exit 0
 FAKE
 chmod +x "$HP/bin/mise"
-local_run() { HP_STATE="$HP" HP_SECRET=hidden helper "$CL" 'starter() { echo started >>"$HP_STATE/events"; }; release_head="$(git rev-parse HEAD)"; '"$1"; }
+# Run as from a person's terminal, where the release runs: CI unset, whatever the job running these
+# tests sets (Depot CI sets CI=true), so what the release hands each command is what is read.
+local_run() { (unset CI; HP_STATE="$HP" HP_SECRET=hidden helper "$CL" 'starter() { echo started >>"$HP_STATE/events"; }; release_head="$(git rev-parse HEAD)"; '"$1"); }
 HEAD_CL=$(git -C "$CL" rev-parse HEAD)
 : >"$HP/fail-disk:check"
 : >"$HP/events"
