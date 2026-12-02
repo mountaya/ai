@@ -1,6 +1,6 @@
 # MountayaGeo, MountayaElements and MountayaNavigation
 
-Read this before computing with the geo layer, showing a map, an elevation profile or a table, or navigating. Type names, parameters and behaviour are a snapshot of version `0.1.0` taken 2026-11. Every snippet here is one of the package README's, which its gate compiles, or one call the README states: verify there, at https://github.com/mountaya/sdk-swift.
+Read this before computing with the geo layer, showing a map, an elevation profile or a table, or navigating. Type names, parameters and behaviour are a snapshot of version `0.2.0` taken 2026-12. Every snippet here is one of the package README's, which its gate compiles, or one call the README states: verify there, at https://github.com/mountaya/sdk-swift.
 
 ## Contents
 
@@ -27,7 +27,7 @@ Read this before computing with the geo layer, showing a map, an elevation profi
 - An iPhone or iPad app keeps `MapView` and the views over it when it runs on a Mac with Apple silicon or in visionOS's compatibility mode. A native macOS, Mac Catalyst, tvOS, watchOS or visionOS target cannot link them: it takes `MapEngine` for a map's state and draws with the platform's own frameworks.
 - The views are SwiftUI. A UIKit app hosts one in a `UIHostingController`.
 - Navigation takes no trait and links nothing beyond the platform's own frameworks, so a navigation app with no map resolves no MapLibre.
-- An app declares MapLibre itself only to reach the `MLNMapView` that `MapView`'s `onReady` hands back, and then within the package's range, `7.0.0..<8.0.0` at `0.1.0`.
+- An app declares MapLibre itself only to reach the `MLNMapView` that `MapView`'s `onReady` hands back, and then within the package's range, `7.0.0..<8.0.0` at `0.2.0`.
 - A CarPlay app takes the client, the geo layer, the navigation engine and `MapView` in the CarPlay window, and fills the CarPlay templates from `NavigationState` itself: no CarPlay interface ships in the package.
 - A Kotlin Multiplatform app takes the client, the geo layer and the map's engine for its shared code from the Kotlin SDK (`mountaya-sdk-kotlin` skill), and on iOS hosts this package's map view and navigation engine over a Swift `Mountaya` of its own, the values crossing as the app converts them.
 - Keys: search, routing and every Data API result drawn on a map go through the Data API, under a session token, and the map's catalog, base map and content come from the Tile API. The data elements read an itinerary through your cache, which calls `getItinerary` on the Map Studio API. Each method's doc comment names the scope its key needs, and the `mountaya-auth` skill says what each scope reaches.
@@ -55,6 +55,7 @@ print(
 - Every rule is a function at the module's top level, named as the other SDKs name it, and answers the numbers and words they answer for the same input: the contract's fixtures prove each one.
 - A position that names no place is answered, never thrown on: a distance is `NaN`, a printed position `nil`.
 - The language is always yours to pass. Numbers, dates and times of day are written through Foundation in the locale you name. `formatDateTime(_:locale:timeZone:dateLength:timeLength:)` writes an instant's date at a `DateLength`, its time of day at a `TimeLength`, `.short` or `.medium`, or both, joined as the locale joins them, on the locale's own 12- or 24-hour clock whatever the device is set to, in the IANA zone you name, and the long date where you name no length. A zone the platform's data lacks writes nil: a legacy name such as `Asia/Calcutta` writes as its zone on Apple platforms, and nil on a Linux server without `tzdata-legacy`.
+- A date in French, whatever its region, is set in French typography, which the locale services leave undone: the first of a month beside a month written as a word is `1er`, the first in the zone you name (`1er janv. 2027`, `vendredi 1er janvier 2027`), a date in digits keeps its number (`01/01/2027`), and every space inside the date, the one joining it to a time of day among them, is a no-break space, so it never breaks across two lines. A readout's dates and the time slider's moment are written the same way. Every other language reads as its locale services write it.
 - The elements' words, colours, glyphs and paint are the contract's tables, read as values you restyle on a copy: `resolveBundle(_:language:overrides:)`, `ElementTokens.standard`, `GlyphSet`, `MapPaint.standard`, `poiStyleOf(_:)`. A glyph set of your own is drawn alone or chained over a bundled one. The README's geo layer section shows each.
 - A template the elements hand several values takes each by its placeholder's name, `filledText("{min} to {max}", values: ["min": "3", "max": "8"])`, wherever a language's words put it; a placeholder no value names is written as it stands.
 
@@ -611,6 +612,7 @@ try await MainActor.run {
 - Making an `ItineraryResourceCache` per element, or per view render. Make one per client, or every element reads the itinerary again.
 - Leaving out `formatCutoffAt` and expecting cut-offs.
 - Writing a moment in UTC, as an ISO string, in a form of Foundation's own or as an empty word where the locale services know no zone of the device's name. Hand no cut-off writer there and leave the line out, as the readout and Trail do.
+- Writing a cut-off with `Date.formatted` or a `DateFormatter` of your own. A French reader then reads `1 janv.` where the elements write `1er janv.`, and a date that may break across two lines: write it with `formatDateTime`, as Trail's writer does.
 - Waiting for the engine to reroute by itself. It reports `offRoute`, and your app calls `reroute(_:)`.
 - Writing the spoken sentences in the SDK's place. An instruction is a key and its arguments, and the words are your app's, in the user's language.
 - Expecting the SDK to ask for location access, or to keep running in the background. Both are your app's.

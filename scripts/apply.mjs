@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Renders a repository's agent setup from its `.agents/manifest.json`, the shared
-// baseline (`workspace/baseline.json`) and the MCP catalog (`mcp/servers.json`),
-// and checks the parts of the standard it cannot render. The standard is written
-// out in workspace/STANDARD.md; every rule there is either produced here or
+// Renders a repository's agent setup, and checks the parts of the standard it cannot render.
+//
+// It renders from the repository's `.agents/manifest.json`, the shared baseline
+// (`workspace/baseline.json`) and the MCP catalog (`mcp/servers.json`). The standard is
+// written out in workspace/STANDARD.md; every rule there is either produced here or
 // verified here.
 //
 // Usage:
@@ -547,8 +548,8 @@ function toolingBlock(repo, manifest, list) {
           manifest.runner === "none"
             ? "- Pre-commit runs formatting and linting (`mise run ci:quick`). No CI runner can build this repository, so the gate (`mise run ci`: tests and the build) runs where you work: run it yourself before you report a change done."
             : part
-              ? `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): ${jobRuns(part)}, part of the gate, as one job, a check on the commit. The whole gate, \`mise run ci\` (tests and the build), runs only where you work. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's part on your uncommitted changes.`
-              : `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): the gate, \`mise run ci\` (tests and the build)${splitGate(manifest)}, each job a check on the commit. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's own gate on your uncommitted changes.`,
+              ? `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): ${jobRuns(part)}, part of the gate, as one job, a check on the commit. The whole gate, \`mise run ci\` (tests and the build), runs only where you work. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's part on your uncommitted changes, with the Depot CLI \`mise.toml\` pins (an older one finds no repository behind an \`entire://\` remote).`
+              : `- CI runs on Depot for every push to Entire (\`.depot/workflows/ci.yml\`): the gate, \`mise run ci\` (tests and the build)${splitGate(manifest)}, each job a check on the commit. Pre-commit runs formatting and linting (\`mise run ci:quick\`). Run the gate yourself before you report a change done. \`depot ci run list\` and \`depot ci logs <run>\` read CI's runs, and \`depot ci run --workflow .depot/workflows/ci.yml\` runs CI's own gate on your uncommitted changes, with the Depot CLI \`mise.toml\` pins (an older one finds no repository behind an \`entire://\` remote).`,
         ]
       : []),
     ...((manifest.siblings ?? []).length > 0
@@ -562,7 +563,7 @@ function toolingBlock(repo, manifest, list) {
     ...(mirrored(repo)
       ? [
           `- A release of this repository runs with the rest of the workspace's, from ../${baseline.release.hub} (\`mise run release\`), and is a person's. \`mise run version <X.Y.Z>\` writes it into the files, and an agent may run it;${miseTasks(repo).has("ci:local") ? " \`mise run ci:local\` is the part of the gate CI cannot run, which the release runs on the commit it tags;" : ""} \`mise run release <X.Y.Z>\` tags the pushed commit CI passed, publishes what a registry lacks and waits for the mirror, and run again it resumes where it stopped.`,
-          `- Every push of \`main\` and of a release tag (${manifest.mirror.tags.map((pattern) => `\`${pattern}\``).join(", ")}) also reaches the read-only public mirror, ${mirrorUrl(path.basename(repo))}, which Depot CI pushes (\`.depot/workflows/mirror.yml\`) and nothing else does. Published metadata and links for readers name the mirror; contributors clone, push and review here.`,
+          `- Every push of \`main\` and of a release tag (${manifest.mirror.tags.map((pattern) => `\`${pattern}\``).join(", ")}) also reaches the read-only public mirror, ${mirrorUrl(path.basename(repo))}, which Depot CI pushes (\`.depot/workflows/mirror.yml\`); where it cannot, a person runs \`bash .agents/mirror\` from a clone, and nothing else writes it. Published metadata and links for readers name the mirror; contributors clone, push and review here.`,
         ]
       : []),
     ...(gateTasks(repo).deploy
@@ -716,8 +717,8 @@ function contributingBlock(repo, manifest, list) {
     const parts = [
       ci
         ? part
-          ? `**CI runs on Depot.** Every push to Entire runs ${jobRuns(part)}, part of the gate, on Depot CI, and its job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push. The whole gate, \`mise run ci\` (tests and the build), runs only where you work: run it before you push.`
-          : `**CI runs on Depot.** Every push to Entire runs the gate, \`mise run ci\` (tests and the build), on Depot CI${splitGate(manifest)}, and each job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\` runs it on your uncommitted changes, without a push.`
+          ? `**CI runs on Depot.** Every push to Entire runs ${jobRuns(part)}, part of the gate, on Depot CI, and its job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\`, with the Depot CLI \`mise.toml\` pins, runs it on your uncommitted changes, without a push. The whole gate, \`mise run ci\` (tests and the build), runs only where you work: run it before you push.`
+          : `**CI runs on Depot.** Every push to Entire runs the gate, \`mise run ci\` (tests and the build), on Depot CI${splitGate(manifest)}, and each job shows as a check on the commit in Entire. Run \`depot login\` once, and \`depot ci run list\` and \`depot ci logs <run>\` read its runs from your terminal; \`depot ci run --workflow .depot/workflows/ci.yml\`, with the Depot CLI \`mise.toml\` pins, runs it on your uncommitted changes, without a push.`
         : "**The gate runs where you work.** No CI runner can build this repository, so run `mise run ci` (tests and the build) before you push.",
       ...((manifest.siblings ?? []).length > 0
         ? [
@@ -762,7 +763,7 @@ function contributingBlock(repo, manifest, list) {
     ...(shared ? [".cursor/mcp.json", ".codex/config.toml"] : []),
     ...(hooks ? [".githooks/"] : []),
     ...(tasks.ci && manifest.runner !== "none" ? [".depot/workflows/ci.yml"] : []),
-    ...(mirrored(repo) ? [".depot/workflows/mirror.yml"] : []),
+    ...(mirrored(repo) ? [".depot/workflows/mirror.yml", ".agents/mirror"] : []),
     ...((manifest.siblings ?? []).length > 0 || publishesBundles(repo) ? [".agents/siblings"] : []),
     ".agents/setup",
   ].map((file) => `\`${file}\``);
@@ -1243,12 +1244,34 @@ const bundleEnv = () => [
 // The mise step of every workflow. The action hands mise `github.token` unless told
 // otherwise, and on Depot CI that is Entire's job token: GitHub's API refuses it (401), so
 // a tool installed from a GitHub release fails. MISE_GITHUB_TOKEN, a GitHub token CI may
-// hold, raises GitHub's rate limit; without it mise asks GitHub anonymously.
+// hold, raises GitHub's rate limit; without it mise asks GitHub anonymously. The action
+// installs the baseline's mise, never the latest: a mise released after a commit may not
+// install what that commit pins, and CI would then fail on a commit that built before.
 const miseStep = [
   "      - uses: jdx/mise-action@v2",
   "        with:",
+  `          version: ${baseline.toolchain.mise}`,
   "          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}",
 ];
+
+// checkWorkflowMise: every workflow this repository writes by hand installs the baseline's mise too,
+// as the rendered ones do (miseStep): a `jdx/mise-action` step without that `version:` takes the latest.
+function checkWorkflowMise(repo) {
+  const dir = path.join(repo, ".depot/workflows");
+  if (!exists(dir)) return;
+  for (const file of fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    const text = fs.readFileSync(path.join(dir, file), "utf8");
+    if (isGenerated(text)) continue;
+    const lines = text.split("\n");
+    lines.forEach((line, index) => {
+      if (!/^\s*(-\s+)?uses:\s*jdx\/mise-action@/.test(line)) return;
+      const step = lines.slice(index + 1, index + 6).join("\n");
+      if (!new RegExp(`^\\s+version:\\s*"?${baseline.toolchain.mise.replaceAll(".", "\\.")}"?\\s*$`, "m").test(step)) {
+        problem(repo, `.depot/workflows/${file}:${index + 1} installs mise with no \`version: ${baseline.toolchain.mise}\`, so CI takes whatever mise released last (ai/workspace/baseline.json \`toolchain\`)`);
+      }
+    });
+  }
+}
 
 // A step's `run:`. A command YAML reads back exactly as written stands plain after it: one
 // line that starts with a letter, holds no `: ` or ` #` and is no YAML keyword. Any other
@@ -1342,12 +1365,278 @@ function ciWorkflow(repo, manifest, tasks) {
   ].join("\n");
 }
 
-// .depot/workflows/mirror.yml: the read-only public mirror on GitHub of a repository the baseline's
-// `forge.mirrors` names. Entire pushes to no mirror and GitHub pulls from nowhere, so Depot CI pushes:
-// on every push of main and of a release tag, Entire's main and every release tag, whichever push
-// started the run, so a run its concurrency group drops while it waits loses nothing. It never forces
-// and never deletes, so a mirror that diverged fails the run for a person to look at. The mirror's
-// address is a Depot variable: what is pushed over SSH is never named in a committed file.
+// .agents/mirror: pushes a repository the baseline's `forge.mirrors` names to its read-only public
+// mirror on GitHub. Entire pushes to no mirror and GitHub pulls from nowhere, so Depot CI runs it
+// (mirror.yml), on every push of main and of a release tag: Entire's main and every release tag,
+// whichever push started the run, so a run its concurrency group drops while it waits loses nothing.
+// It never forces and never deletes, so a mirror that diverged fails the run for a person to look at.
+// Where Depot cannot reach GitHub, a person runs it from a clone, as the workflow would. In CI the
+// mirror's SSH address is a Depot variable, never named in a committed file, and GitHub's host keys
+// are the ones the baseline holds, never fetched: a key GitHub replaces fails the run closed.
+function mirrorScript(repo, manifest) {
+  const name = path.basename(repo);
+  const { tags } = manifest.mirror;
+  const shown = tags.join(", ");
+  // Entire's release tags are fetched into a namespace of the clone's own, emptied first, so no ref
+  // there is ever forced, and pushed from there.
+  const fetched = tags.map((pattern) => `'refs/tags/${pattern}:refs/mirror/entire/${pattern}'`).join(" ");
+  const pushed = tags.map((pattern) => `'refs/mirror/entire/${pattern}:refs/tags/${pattern}'`).join(" ");
+  // Depot names a repository on Entire by its project and name when it scopes a secret or a variable.
+  const scoped = `${path.basename(baseline.forge.project)}/${name}`;
+  const hostKeys = baseline.forge.githubHostKeys.map((key) => `  'github.com ${key}'`).join(" \\\n");
+  return String.raw`#!/usr/bin/env bash
+# ${GENERATED}
+#
+# Pushes this repository's main and every release tag (${shown}) from Entire to its read-only public
+# mirror, ${mirrorUrl(name)}, never forced and never deleted, then makes a GitHub Release of every
+# release tag that has none, named as the tag is and noted with its message past the first line.
+# .depot/workflows/mirror.yml runs it on every push of main and of a release tag. Should Depot not
+# reach GitHub, run it yourself from a clone, as the workflow would:
+#
+#   bash .agents/mirror
+#
+# In CI (CI set) it pushes over SSH, with the deploy key MIRROR_DEPLOY_KEY to the address MIRROR_URL,
+# trusting only GitHub's published host keys. Run by hand, from a terminal, it fetches Entire's main
+# first, then pushes over HTTPS as MIRROR_GITHUB_TOKEN, a GitHub token that may write the mirror's
+# contents: from the environment, else 1Password (RELEASE_OP_MIRROR_GITHUB_TOKEN, or the item
+# MIRROR_GITHUB_TOKEN of the vault RELEASE_OP_VAULT, as a release reads its credentials), else asked
+# for with the input hidden. The token never stands on a command line, and GitHub is asked as the
+# token alone, never anonymously. The release tags pushed are Entire's, read into a namespace apart
+# from the clone's own tags, which are never pushed, changed or released.
+set -euo pipefail
+case "${"$"}{1:-}" in
+  -h | --help)
+    sed -n '4,19p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+esac
+# problem <what> [<next step>...]: what is wrong, and each thing to do about it.
+problem() {
+  printf '✗ %s\n' "$1" >&2
+  shift
+  for step in "$@"; do printf '  %s\n' "$step" >&2; done
+}
+for tool in git curl python3; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    problem "$tool is not installed, and the mirror is pushed and its Releases made with it."
+    exit 1
+  }
+done
+ci="${"$"}{CI:-}"
+if [ -n "$ci" ]; then
+  missing=no
+  if [ -z "${"$"}{MIRROR_URL:-}" ]; then
+    problem "MIRROR_URL is not set: the Depot CI variable holding the mirror's SSH address." "depot ci vars add MIRROR_URL --repo ${scoped} --value '<the SSH address of ${mirrorUrl(name)}>'"
+    missing=yes
+  fi
+  if [ -z "${"$"}{MIRROR_DEPLOY_KEY:-}" ]; then
+    problem "MIRROR_DEPLOY_KEY is not set: the Depot CI secret holding the private half of the mirror's deploy key, which may write." "depot ci secrets add MIRROR_DEPLOY_KEY --repo ${scoped} < <the private key's file>"
+    missing=yes
+  fi
+  if [ "$missing" = yes ]; then
+    echo "Then re-run this run: it pushes whatever the mirror still lacks." >&2
+    exit 1
+  fi
+else
+  if [ -n "${"$"}{CLAUDECODE:-}" ]; then
+    problem "This shell is an agent's (CLAUDECODE is set), and pushing to the mirror is a person's." "Run it yourself, from your own terminal."
+    exit 1
+  fi
+  if [ ! -t 0 ] || [ ! -t 1 ]; then
+    problem "Run by hand, pushing to the mirror is a person's, from a terminal, and this shell has none." "Run it yourself, from your own terminal. CI runs it with CI set."
+    exit 1
+  fi
+  MIRROR_URL="${"$"}{MIRROR_URL:-${mirrorUrl(name)}.git}"
+  git fetch --quiet --no-tags origin || {
+    problem "Entire's main could not be fetched from origin." "Check that this is a clone of the repository on Entire, and that you are logged in (entire login)."
+    exit 1
+  }
+  if [ -z "${"$"}{MIRROR_GITHUB_TOKEN:-}" ]; then
+    reference="${"$"}{RELEASE_OP_MIRROR_GITHUB_TOKEN:-}"
+    if [ -z "$reference" ] && [ -n "${"$"}{RELEASE_OP_VAULT:-}" ]; then reference="op://$RELEASE_OP_VAULT/MIRROR_GITHUB_TOKEN/credential"; fi
+    if [ -n "$reference" ] && command -v op >/dev/null 2>&1; then
+      MIRROR_GITHUB_TOKEN="$(op read --no-newline "$reference" 2>/dev/null || true)"
+    fi
+  fi
+  if [ -z "${"$"}{MIRROR_GITHUB_TOKEN:-}" ]; then
+    printf 'MIRROR_GITHUB_TOKEN, a GitHub token that may write the contents of %s: ' '${mirrorUrl(name)}' >&2
+    trap 'stty echo; exit 130' INT TERM
+    stty -echo
+    IFS= read -r MIRROR_GITHUB_TOKEN || true
+    stty echo
+    trap - INT TERM
+    printf '\n' >&2
+  fi
+  if [ -z "${"$"}{MIRROR_GITHUB_TOKEN:-}" ]; then
+    problem "No GitHub token was given, and the mirror is pushed as it."
+    exit 1
+  fi
+  export MIRROR_GITHUB_TOKEN
+fi
+main=$(git rev-parse -q --verify refs/remotes/origin/main) || {
+  problem "This checkout has no origin/main, so Entire's main is not known here." "Re-run this run: its checkout fetches every branch."
+  exit 1
+}
+ssh_dir=$(mktemp -d)
+# Entire's release tags are read into a namespace of this clone's own, apart from its tags: a tag made
+# here alone, or moved here, is never pushed, never changed and gets no Release. The namespace is
+# emptied before the tags are read and once the run ends.
+entire=refs/mirror/entire
+forget_entire() { git for-each-ref --format='%(refname)' "$entire" | while read -r ref; do git update-ref -d "$ref"; done; }
+trap 'rm -rf "$ssh_dir"; forget_entire' EXIT
+if [ -n "$ci" ]; then
+  printf '%s\n' "$MIRROR_DEPLOY_KEY" >"$ssh_dir/key"
+  chmod 600 "$ssh_dir/key"
+  # GitHub's host keys, as GitHub publishes them (ai/workspace/baseline.json, forge.githubHostKeys),
+  # written here rather than fetched at each run: a key GitHub replaces fails the run closed, and
+  # nothing waits on GitHub's API answering a request with no token.
+  printf '%s\n' \
+${hostKeys} >"$ssh_dir/known_hosts"
+  export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+else
+  # By hand the push goes over HTTPS as the token, handed to git in its environment, off the command line.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+  GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$MIRROR_GITHUB_TOKEN" | base64 | tr -d '\n')"
+  export GIT_CONFIG_VALUE_0
+fi
+failed=no
+# Never forced: a mirror whose main holds a commit Entire's main does not stops here.
+if git push "$MIRROR_URL" "$main:refs/heads/main"; then
+  echo "The mirror's main is at $main, where Entire's main is."
+else
+  problem "The mirror refused main at $main. Where git says rejected above, the mirror's main holds commits Entire's main does not: it diverged, and this script never forces it." \
+    "Compare the two before anything is overwritten: nothing but mirror.yml and this script push to the mirror."
+  failed=yes
+fi
+# Every release tag as Entire holds it, whatever the clone's own tags hold: a run a tag started holds
+# that tag as its checkout leaves it, pointing at the commit rather than at the annotated tag Entire
+# holds, and a clone run by hand may hold a tag Entire never had, or another object under its name.
+forget_entire
+git fetch --quiet --no-tags origin ${fetched} || {
+  problem "Entire's release tags could not be read." "Run it again."
+  exit 1
+}
+# Every release tag, never moved and never deleted: a tag the mirror holds at another commit stops here.
+if git push "$MIRROR_URL" ${pushed}; then
+  echo "The mirror holds every release tag (${shown})."
+else
+  problem "The mirror refused a release tag. Where git says rejected above, the mirror holds that tag at another commit than Entire does, and this script never moves a tag there." \
+    "A published tag stays where it is: release a new version instead of moving one."
+  failed=yes
+fi
+# A GitHub Release for every release tag the mirror holds as Entire does and has none of, oldest
+# version first: named as the tag is and noted with its message past the first line, the newest
+# version that is no pre-release marked latest, and never edited or deleted once made. In CI the refs
+# are pushed above first, so the mirror never waits on this token, which nothing else reads there.
+if [ -z "${"$"}{MIRROR_GITHUB_TOKEN:-}" ]; then
+  problem "MIRROR_GITHUB_TOKEN is not set: the Depot CI secret holding a GitHub token that may write the contents of ${mirrorUrl(name)}, as a Release needs." "depot ci secrets add MIRROR_GITHUB_TOKEN --repo ${scoped} < <the token's file>" "Then re-run this run: it makes every Release the mirror still lacks."
+  exit 1
+fi
+printf 'Authorization: Bearer %s\n' "$MIRROR_GITHUB_TOKEN" >"$ssh_dir/github-auth"
+# github <curl argument>...: a call to GitHub's API as the token, which stays off the command line, its
+# answer on standard output. A rate limit or a server error is tried again, four times at most and
+# MIRROR_BACKOFF_SECONDS (5) times the square of the try apart; any other refusal is not. Where GitHub
+# refuses, its status and the start of its answer are printed, which is what says why; a 422 saying
+# what was asked for exists already returns 2, and prints nothing.
+github() {
+  local try=1 status pause="${"$"}{MIRROR_BACKOFF_SECONDS:-5}"
+  while :; do
+    status=$(curl --silent --show-error -o "$ssh_dir/answer" -D "$ssh_dir/headers" -w '%{http_code}' -H @"$ssh_dir/github-auth" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "$@") || status=000
+    case "$status" in
+      2??)
+        cat "$ssh_dir/answer"
+        return 0
+        ;;
+      429 | 5?? | 000) ;;
+      403) grep -qiE '^(x-ratelimit-remaining: *0|retry-after:)' "$ssh_dir/headers" 2>/dev/null || grep -qi 'rate limit' "$ssh_dir/answer" 2>/dev/null || try=4 ;;
+      # What is there already: a Release a try made though GitHub's answer was lost, then tried again.
+      422) if grep -q '"already_exists"' "$ssh_dir/answer" 2>/dev/null; then return 2; fi; try=4 ;;
+      *) try=4 ;;
+    esac
+    if [ "$try" -ge 4 ]; then
+      printf 'GitHub answered %s: %s\n' "$status" "$(head -c 600 "$ssh_dir/answer" 2>/dev/null | tr '\n' ' ')" >&2
+      return 1
+    fi
+    sleep $((pause * try * try))
+    try=$((try + 1))
+  done
+}
+api=${mirrorApi(name)}
+# The tag of every Release GitHub has, drafts included, a hundred a page.
+: >"$ssh_dir/released"
+page=1
+while :; do
+  github "$api/releases?per_page=100&page=$page" >"$ssh_dir/page" || {
+    problem "GitHub did not list the Releases of ${mirrorUrl(name)} as MIRROR_GITHUB_TOKEN, as it says above." "Check that the token has not expired and may write that repository's contents, then run it again."
+    exit 1
+  }
+  python3 -c 'import json, sys; [print(release["tag_name"]) for release in json.load(open(sys.argv[1]))]' "$ssh_dir/page" >"$ssh_dir/names"
+  cat "$ssh_dir/names" >>"$ssh_dir/released"
+  [ "$(wc -l <"$ssh_dir/names")" -ge 100 ] || break
+  page=$((page + 1))
+done
+git ls-remote --tags "$MIRROR_URL" >"$ssh_dir/mirrored"
+# Every release tag Entire holds, oldest version first: a tag's version is what follows its last @, or its v.
+git for-each-ref --format='%(refname:lstrip=3)' "$entire" | while read -r tag; do
+  version=${"$"}{tag##*@}
+  printf '%s\t%s\n' "${"$"}{version#v}" "$tag"
+done | sort -V -k1,1 | cut -f2 >"$ssh_dir/tags"
+# The newest version that is no pre-release, which GitHub shows as the latest.
+newest=""
+while read -r tag; do
+  version=${"$"}{tag##*@}
+  case "${"$"}{version#v}" in *-*) ;; *) newest=$tag ;; esac
+done <"$ssh_dir/tags"
+while read -r tag; do
+  grep -qxF "$tag" "$ssh_dir/released" && continue
+  object=$(git rev-parse "$entire/$tag")
+  # A tag the mirror refused above, holding it at another object, gets no Release here.
+  grep -qxF "$(printf '%s\trefs/tags/%s' "$object" "$tag")" "$ssh_dir/mirrored" || continue
+  version=${"$"}{tag##*@}
+  case "${"$"}{version#v}" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+  if [ "$tag" = "$newest" ]; then latest=true; else latest=false; fi
+  # An annotated tag's message past its first line; a lightweight tag has none of its own.
+  if [ "$(git cat-file -t "$object")" = tag ]; then
+    git for-each-ref --format='%(contents:body)' "$entire/$tag" >"$ssh_dir/notes"
+  else
+    : >"$ssh_dir/notes"
+  fi
+  # The notes keep the hard wraps of the changelog they come from, which GitHub shows as line breaks:
+  # each paragraph and list item is joined onto one line, and headings, list markers, tables, quotes
+  # and fenced code stay as written.
+  python3 -c '
+import json, re, sys
+tag, notes, prerelease, latest = sys.argv[1:]
+starts = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s|^\s*(?:#|\||>)")
+kept = re.compile(r"^\s*(?:#|\||>|${"```"})")
+lines, fenced = [], False
+for line in open(notes).read().strip().split("\n"):
+    fence = line.lstrip().startswith("${"```"}")
+    if lines and not fenced and not fence and line.strip() and lines[-1].strip() and not starts.match(line) and not kept.match(lines[-1]):
+        lines[-1] = lines[-1].rstrip() + " " + line.strip()
+    else:
+        lines.append(line)
+    if fence:
+        fenced = not fenced
+print(json.dumps({"tag_name": tag, "name": tag, "body": "\n".join(lines), "prerelease": prerelease == "true", "make_latest": latest}))
+' "$tag" "$ssh_dir/notes" "$prerelease" "$latest" >"$ssh_dir/release"
+  made=0
+  github -H 'Content-Type: application/json' --data-binary @"$ssh_dir/release" "$api/releases" >/dev/null || made=$?
+  if [ "$made" -eq 0 ]; then
+    echo "The mirror has a Release of $tag."
+  elif [ "$made" -eq 2 ]; then
+    echo "The mirror has a Release of $tag: GitHub holds one already, made by a try whose answer was lost, or by another run."
+  else
+    problem "GitHub refused the Release of $tag, as it says above." "Check that MIRROR_GITHUB_TOKEN may write the contents of ${mirrorUrl(name)}, then run it again: it makes every Release the mirror still lacks."
+    failed=yes
+  fi
+done <"$ssh_dir/tags"
+[ "$failed" = no ]
+`;
+}
+
+// .depot/workflows/mirror.yml: runs .agents/mirror on Depot CI on every push of main and of a release
+// tag, with the deploy key, the token and the mirror's address it reads.
 function mirrorWorkflow(repo, manifest) {
   const name = path.basename(repo);
   const { tags } = manifest.mirror;
@@ -1355,160 +1644,16 @@ function mirrorWorkflow(repo, manifest) {
   // A git refspec's `*` matches `/` too, and a GitHub filter's `**` does: the run starts for every
   // tag it pushes.
   const filters = tags.map((pattern) => JSON.stringify(pattern.replace("*", "**"))).join(", ");
-  const refspecs = tags.map((pattern) => `'refs/tags/${pattern}:refs/tags/${pattern}'`).join(" ");
-  // Depot names a repository on Entire by its project and name when it scopes a secret or a variable.
-  const scoped = `${path.basename(baseline.forge.project)}/${name}`;
-  const script = [
-    "set -euo pipefail",
-    "# problem <what> [<next step>...]: what is wrong, and each thing to do about it.",
-    "problem() {",
-    "  printf '✗ %s\\n' \"$1\" >&2",
-    "  shift",
-    "  for step in \"$@\"; do printf '  %s\\n' \"$step\" >&2; done",
-    "}",
-    "missing=no",
-    'if [ -z "${MIRROR_URL:-}" ]; then',
-    `  problem "MIRROR_URL is not set: the Depot CI variable holding the mirror's SSH address." "depot ci vars add MIRROR_URL --repo ${scoped} --value '<the SSH address of ${mirrorUrl(name)}>'"`,
-    "  missing=yes",
-    "fi",
-    'if [ -z "${MIRROR_DEPLOY_KEY:-}" ]; then',
-    `  problem "MIRROR_DEPLOY_KEY is not set: the Depot CI secret holding the private half of the mirror's deploy key, which may write." "depot ci secrets add MIRROR_DEPLOY_KEY --repo ${scoped} < <the private key's file>"`,
-    "  missing=yes",
-    "fi",
-    'if [ "$missing" = yes ]; then',
-    '  echo "Then re-run this run: it pushes whatever the mirror still lacks." >&2',
-    "  exit 1",
-    "fi",
-    "main=$(git rev-parse -q --verify refs/remotes/origin/main) || {",
-    "  problem \"This checkout has no origin/main, so Entire's main is not known here.\" \"Re-run this run: its checkout fetches every branch.\"",
-    "  exit 1",
-    "}",
-    'ssh_dir=$(mktemp -d)',
-    "trap 'rm -rf \"$ssh_dir\"' EXIT",
-    "printf '%s\\n' \"$MIRROR_DEPLOY_KEY\" >\"$ssh_dir/key\"",
-    'chmod 600 "$ssh_dir/key"',
-    "# GitHub's host keys, as its API publishes them over HTTPS, so no first connection is trusted blindly.",
-    "curl --fail --silent --show-error https://api.github.com/meta |",
-    "  python3 -c 'import json, sys; [print(\"github.com\", key) for key in json.load(sys.stdin)[\"ssh_keys\"]]' >\"$ssh_dir/known_hosts\" || {",
-    "  problem \"GitHub's host keys could not be read from https://api.github.com/meta.\" \"Re-run this run.\"",
-    "  exit 1",
-    "}",
-    'export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"',
-    "failed=no",
-    "# Never forced: a mirror whose main holds a commit Entire's main does not stops here.",
-    'if git push "$MIRROR_URL" "$main:refs/heads/main"; then',
-    "  echo \"The mirror's main is at $main, where Entire's main is.\"",
-    "else",
-    "  problem \"The mirror refused main at $main. Where git says rejected above, the mirror's main holds commits Entire's main does not: it diverged, and this workflow never forces it.\" \\",
-    "    \"Compare the two before anything is overwritten: nothing but this workflow pushes to the mirror.\"",
-    "  failed=yes",
-    "fi",
-    "# A run a tag started holds that tag as its checkout leaves it, pointing at the commit rather than at",
-    "# the annotated tag Entire holds, which the mirror would then refuse, or keep in place of Entire's. So",
-    "# every release tag is read again as Entire holds it before any is pushed.",
-    `git fetch --quiet --force origin ${refspecs} || {`,
-    "  problem \"Entire's release tags could not be read.\" \"Re-run this run.\"",
-    "  exit 1",
-    "}",
-    "# Every release tag, never moved and never deleted: a tag the mirror holds at another commit stops here.",
-    `if git push "$MIRROR_URL" ${refspecs}; then`,
-    `  echo "The mirror holds every release tag (${shown})."`,
-    "else",
-    "  problem \"The mirror refused a release tag. Where git says rejected above, the mirror holds that tag at another commit than Entire does, and this workflow never moves a tag there.\" \\",
-    '    "A published tag stays where it is: release a new version instead of moving one."',
-    "  failed=yes",
-    "fi",
-    "# A GitHub Release for every release tag the mirror holds as Entire does and has none of, oldest",
-    "# version first: named as the tag is and noted with its message past the first line, the newest",
-    "# version that is no pre-release marked latest, and never edited or deleted once made. The refs are",
-    "# pushed above first, so the mirror never waits on this token, which nothing else reads.",
-    'if [ -z "${MIRROR_GITHUB_TOKEN:-}" ]; then',
-    `  problem "MIRROR_GITHUB_TOKEN is not set: the Depot CI secret holding a GitHub token that may write the contents of ${mirrorUrl(name)}, as a Release needs." "depot ci secrets add MIRROR_GITHUB_TOKEN --repo ${scoped} < <the token's file>" "Then re-run this run: it makes every Release the mirror still lacks."`,
-    "  exit 1",
-    "fi",
-    "printf 'Authorization: Bearer %s\\n' \"$MIRROR_GITHUB_TOKEN\" >\"$ssh_dir/github-auth\"",
-    "# github <curl argument>...: a call to GitHub's API as the token, which stays off the command line.",
-    "github() {",
-    "  curl --fail --silent --show-error -H @\"$ssh_dir/github-auth\" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \"$@\"",
-    "}",
-    `api=${mirrorApi(name)}`,
-    "# The tag of every Release GitHub has, drafts included, a hundred a page.",
-    ': >"$ssh_dir/released"',
-    "page=1",
-    "while :; do",
-    '  github "$api/releases?per_page=100&page=$page" >"$ssh_dir/page" || {',
-    `    problem "GitHub did not list the Releases of ${mirrorUrl(name)} as MIRROR_GITHUB_TOKEN, as curl says above." "Check that the token has not expired and may write that repository's contents, then re-run this run."`,
-    "    exit 1",
-    "  }",
-    "  python3 -c 'import json, sys; [print(release[\"tag_name\"]) for release in json.load(open(sys.argv[1]))]' \"$ssh_dir/page\" >\"$ssh_dir/names\"",
-    '  cat "$ssh_dir/names" >>"$ssh_dir/released"',
-    '  [ "$(wc -l <"$ssh_dir/names")" -ge 100 ] || break',
-    "  page=$((page + 1))",
-    "done",
-    'git ls-remote --tags "$MIRROR_URL" >"$ssh_dir/mirrored"',
-    "# Every release tag, oldest version first: a tag's version is what follows its last @, or its v.",
-    `git tag --list ${tags.map((pattern) => `'${pattern}'`).join(" ")} | while read -r tag; do`,
-    "  version=${tag##*@}",
-    "  printf '%s\\t%s\\n' \"${version#v}\" \"$tag\"",
-    'done | sort -V -k1,1 | cut -f2 >"$ssh_dir/tags"',
-    "# The newest version that is no pre-release, which GitHub shows as the latest.",
-    'newest=""',
-    "while read -r tag; do",
-    "  version=${tag##*@}",
-    "  case \"${version#v}\" in *-*) ;; *) newest=$tag ;; esac",
-    'done <"$ssh_dir/tags"',
-    "while read -r tag; do",
-    '  grep -qxF "$tag" "$ssh_dir/released" && continue',
-    '  object=$(git rev-parse "refs/tags/$tag")',
-    "  # A tag the mirror refused above, holding it at another object, gets no Release here.",
-    "  grep -qxF \"$(printf '%s\\trefs/tags/%s' \"$object\" \"$tag\")\" \"$ssh_dir/mirrored\" || continue",
-    "  version=${tag##*@}",
-    "  case \"${version#v}\" in *-*) prerelease=true ;; *) prerelease=false ;; esac",
-    '  if [ "$tag" = "$newest" ]; then latest=true; else latest=false; fi',
-    "  # An annotated tag's message past its first line; a lightweight tag has none of its own.",
-    '  if [ "$(git cat-file -t "$object")" = tag ]; then',
-    "    git tag --list --format='%(contents:body)' \"$tag\" >\"$ssh_dir/notes\"",
-    "  else",
-    '    : >"$ssh_dir/notes"',
-    "  fi",
-    "  # The notes keep the hard wraps of the changelog they come from, which GitHub shows as line breaks:",
-    "  # each paragraph and list item is joined onto one line, and headings, list markers, tables, quotes",
-    "  # and fenced code stay as written.",
-    "  python3 -c '",
-    "import json, re, sys",
-    "tag, notes, prerelease, latest = sys.argv[1:]",
-    "starts = re.compile(r\"^\\s*(?:[-*+]|\\d+[.)])\\s|^\\s*(?:#|\\||>)\")",
-    "kept = re.compile(r\"^\\s*(?:#|\\||>|```)\")",
-    "lines, fenced = [], False",
-    "for line in open(notes).read().strip().split(\"\\n\"):",
-    "    fence = line.lstrip().startswith(\"```\")",
-    "    if lines and not fenced and not fence and line.strip() and lines[-1].strip() and not starts.match(line) and not kept.match(lines[-1]):",
-    "        lines[-1] = lines[-1].rstrip() + \" \" + line.strip()",
-    "    else:",
-    "        lines.append(line)",
-    "    if fence:",
-    "        fenced = not fenced",
-    "print(json.dumps({\"tag_name\": tag, \"name\": tag, \"body\": \"\\n\".join(lines), \"prerelease\": prerelease == \"true\", \"make_latest\": latest}))",
-    "' \"$tag\" \"$ssh_dir/notes\" \"$prerelease\" \"$latest\" >\"$ssh_dir/release\"",
-    "  if github -H 'Content-Type: application/json' --data-binary @\"$ssh_dir/release\" \"$api/releases\" >/dev/null; then",
-    '    echo "The mirror has a Release of $tag."',
-    "  else",
-    `    problem "GitHub refused the Release of $tag, as curl says above." "Check that MIRROR_GITHUB_TOKEN may write the contents of ${mirrorUrl(name)}, then re-run this run: it makes every Release the mirror still lacks."`,
-    "    failed=yes",
-    "  fi",
-    'done <"$ssh_dir/tags"',
-    '[ "$failed" = no ]',
-  ];
   return [
     `# ${GENERATED}`,
     "#",
     "# The read-only public mirror of this repository on GitHub, kept by Depot CI:",
-    `# ${mirrorUrl(name)}. On every push of main and of a release tag (${shown}), it pushes`,
+    `# ${mirrorUrl(name)}. On every push of main and of a release tag (${shown}), .agents/mirror pushes`,
     "# Entire's main to the mirror's main, never forced, and every release tag, never moved or deleted,",
     "# then makes a GitHub Release of every release tag that has none, named as the tag is.",
     "# Whichever push starts it, it pushes everything, so a run dropped while it waits behind another",
-    "# loses nothing. Nothing else pushes to the mirror, and a mirror that diverged fails the run rather",
-    "# than being overwritten.",
+    "# loses nothing. Nothing else pushes to the mirror, save a person running .agents/mirror where Depot",
+    "# cannot reach GitHub, and a mirror that diverged fails the run rather than being overwritten.",
     "#",
     "# Depot secrets and variables it reads, each limited to this repository:",
     "#   secrets    MIRROR_DEPLOY_KEY, the private half of the mirror's deploy key, which may write",
@@ -1537,10 +1682,11 @@ function mirrorWorkflow(repo, manifest) {
     "          fetch-depth: 0",
     "      - name: Entire's main and every release tag, to the mirror, and a Release of each",
     "        env:",
+    "          CI: \"true\"",
     "          MIRROR_DEPLOY_KEY: ${{ secrets.MIRROR_DEPLOY_KEY }}",
     "          MIRROR_GITHUB_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}",
     "          MIRROR_URL: ${{ vars.MIRROR_URL }}",
-    ...runStep(script.join("\n")),
+    ...runStep("bash .agents/mirror"),
     "",
   ].join("\n");
 }
@@ -2447,9 +2593,9 @@ function siblingsScript(repo, manifest) {
           "}",
           "",
           ...(looksUp ? [
-            "# ci_run <name> <commit>: the latest CI run of ../<name> on <commit>, as Depot lists it. $ci is its",
-            "# status (queued, running, finished, failed or cancelled) and $ci_id its id; or $ci is none where",
-            "# its CI never ran on <commit>, or unknown where Depot cannot say, and $ci_why says why.",
+            "# ci_run <name> <commit>: the latest CI run of ../<name> on <commit>, as Depot lists it. $ci is the",
+            "# status of its ci.yml (queued, running, finished, failed or cancelled) and $ci_id the run's id; or",
+            "# $ci is none where its CI never ran on <commit>, or unknown where Depot cannot say, and $ci_why says why.",
             "ci_run() {",
             "  ci=unknown",
             '  ci_id=""',
@@ -2469,19 +2615,40 @@ function siblingsScript(repo, manifest) {
             '    ci_why="depot is not installed (mise.toml pins it: mise install)"',
             "    return 0",
             "  fi",
+            '  ci_jq=$(command -v jq 2>/dev/null) || ci_jq=$(mise which jq 2>/dev/null) || ci_jq=""',
+            '  if [ -z "$ci_jq" ]; then',
+            '    ci_why="jq, which reads depot\'s answers, is not installed (mise.toml pins it: mise install)"',
+            "    return 0",
+            "  fi",
             "  # Every status: with none named, depot lists queued and running runs alone.",
             '  if ! ci_out=$("$ci_depot" ci run list --repo "$ci_repo" --sha "$2" --status queued --status running --status finished --status failed --status cancelled -n 50 --output json </dev/null 2>&1); then',
             "    ci_why=\"depot cannot list its CI runs: $(printf '%s\\n' \"$ci_out\" | sed -n 1p)\"",
             "    return 0",
             "  fi",
-            "  # Depot lists a run for each push, the latest first, and others on the same commit (a tag's push,",
-            "  # which runs mirror.yml alone, \`depot ci run\` on uncommitted work, a schedule) that publish no",
-            "  # bundle: CI's is the latest one a push of a branch started. Then one key and its value a line,",
-            "  # whether depot prints its JSON over many lines or one.",
-            "  ci_out=$(printf '%s\\n' \"$ci_out\" | awk 'BEGIN { RS = \"}\" } /\"ref\": *\"refs\\/heads\\// && /\"trigger\": *\"push\"/ { print; exit }' | tr ',{' '\\n\\n')",
-            "  ci=$(printf '%s\\n' \"$ci_out\" | sed -n 's/^[[:space:]]*\"status\":[[:space:]]*\"\\([a-z_]*\\)\".*/\\1/p' | sed -n 1p)",
-            "  ci_id=$(printf '%s\\n' \"$ci_out\" | sed -n 's/^[[:space:]]*\"run_id\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' | sed -n 1p)",
-            '  [ -n "$ci" ] || ci=none',
+            "  # Depot lists a run for each push, and others on the same commit (a tag's push, which runs",
+            "  # mirror.yml alone, \`depot ci run\` on uncommitted work, a schedule) that publish no bundle: CI's",
+            "  # is the newest one a push of a branch started, the latest created_at, and on a tie the first",
+            "  # listed, as depot lists the newest first.",
+            String.raw`  ci_id=$(printf '%s\n' "$ci_out" | "$ci_jq" -r '[(. // [])[] | select(.trigger == "push" and ((.ref // "") | startswith("refs/heads/")))] | to_entries | sort_by([(.value.created_at // ""), -.key]) | last | .value.run_id // empty' 2>/dev/null) || {`,
+            '    ci_id=""',
+            String.raw`    ci_why="depot's list of runs is no JSON: $(printf '%s\n' "$ci_out" | sed -n 1p)"`,
+            "    return 0",
+            "  }",
+            '  if [ -z "$ci_id" ]; then',
+            "    ci=none",
+            "    return 0",
+            "  fi",
+            "  # The run's own status is the worst of every workflow the push started, mirror.yml's among",
+            "  # them, whose failure says nothing of the gate: CI's is the status of the run's ci.yml.",
+            '  if ! ci_out=$("$ci_depot" ci status "$ci_id" --output json </dev/null 2>&1); then',
+            String.raw`    ci_why="depot cannot describe run $ci_id: $(printf '%s\n' "$ci_out" | sed -n 1p)"`,
+            "    return 0",
+            "  fi",
+            String.raw`  ci=$(printf '%s\n' "$ci_out" | "$ci_jq" -r '[.workflows[]? | select(.workflow_path == "ci.yml" or ((.workflow_path // "") | endswith("/ci.yml")))][0].status // empty' 2>/dev/null) || ci=""`,
+            '  if [ -z "$ci" ]; then',
+            "    ci=unknown",
+            '    ci_why="depot describes no ci.yml in run $ci_id"',
+            "  fi",
             "}",
             "",
             "",
@@ -2638,13 +2805,16 @@ function releaseShell(repo) {
   return String.raw`#!/usr/bin/env bash
 # ${GENERATED}
 #
-# What every release script shares (ai/workspace/baseline.json, \`release\`): whether CI passed on a
-# commit, where a tag stands on Entire and on the mirror, a tag's notes from CHANGELOG.md, the push
-# of a tag alone, the wait for the mirror, what already passed here on a commit, the lock gate
-# respects, and the credentials the macOS Keychain holds. Each step reads where it stands from the
+# What every release script shares (ai/workspace/baseline.json, \`release\`): the command line every
+# release reads, whether CI passed on a commit, where a tag stands on Entire and on the mirror, a
+# tag's notes from CHANGELOG.md, what a version script writes and how, the push of a tag alone, the
+# wait for the mirror's run, the siblings at their pins and the licence an SDK ships, ci:local once
+# per commit with the tree left clean, the lock gate respects, the devices a local suite runs on,
+# and the credentials, from 1Password or the macOS Keychain. Each step reads where it stands from the
 # remotes, the registries and the clone, so a release run again resumes where it stopped.
 #
-# Sourced, never executed, after lib/common.sh: . "$(dirname "$0")/lib/release.sh"
+# Sourced, never executed, after lib/common.sh: . "$(dirname "$0")/lib/release.sh", and from a
+# script one folder down: . "$(dirname "$0")/../lib/release.sh"
 # bash 3.2, because macOS still ships it as /bin/bash, and safe under \`set -euo pipefail\`.
 
 RELEASE_REPO=${sq(name)}
@@ -2688,6 +2858,54 @@ release_newer() {
   [ "$a2" -gt "$b2" ] && return 0
   [ "$a2" -lt "$b2" ] && return 1
   [ "$a3" -gt "$b3" ]
+}
+
+# release_script: the running script's path from the repository's root, which a hint to run it
+# again names, whichever folder of scripts/ it sits in.
+release_script() {
+  local at="/$0"
+  printf 'scripts/%s' "${"$"}{at##*/scripts/}"
+}
+
+# release_args <options> <argument>...: a release script's command line, read the one way every
+# release reads it. The version, given once at most, goes into $release_version. --yes, --check and
+# --credentials, which every release takes, and each option <options> names beside them (devices,
+# forget), set $release_opt_<option> to 1, each 0 where not given. --dry-run and --skip-gate are
+# retired, and refused with what took their place; any other option is refused with the script's
+# --help. Whether the release needs a version is the script's to say: --devices and --forget take
+# none.
+release_args() {
+  local offered=" $1 " argument
+  shift
+  release_version=""
+  release_opt_yes=0
+  release_opt_check=0
+  release_opt_credentials=0
+  release_opt_devices=0
+  release_opt_forget=0
+  for argument in "$@"; do
+    case "$argument" in
+      --yes) release_opt_yes=1 ;;
+      --check) release_opt_check=1 ;;
+      --credentials) release_opt_credentials=1 ;;
+      --devices | --forget)
+        case "$offered" in
+          *" ${"$"}{argument#--} "*) ;;
+          *) die "\`$argument\` is no option of the release." "bash $(release_script) --help" ;;
+        esac
+        if [ "$argument" = --devices ]; then release_opt_devices=1; else release_opt_forget=1; fi
+        ;;
+      --dry-run | --skip-gate)
+        die "\`$argument\` is no option of the release any more: CI's green run on the commit is the gate, and --check runs every check and changes nothing." \
+          "mise run release <X.Y.Z> --check"
+        ;;
+      -*) die "\`$argument\` is no option of the release." "bash $(release_script) --help" ;;
+      *)
+        [ -z "$release_version" ] || die "The release takes one version, and was given \`$release_version\` and \`$argument\`." "mise run release <X.Y.Z>"
+        release_version="$argument"
+        ;;
+    esac
+  done
 }
 
 # release_checks <remote> <version>: the refusals every release of a \`v<version>\` tag makes before
@@ -2768,6 +2986,47 @@ not what CI passed.
   [ -z "$refusal" ] || release_refuse "$refusal"
 }
 
+# release_siblings_at_pins: refuses (release_refuse) where a sibling checked out beside this
+# repository is not clean at the commit siblings.lock pins, as \`sh .agents/siblings at-pins\` says,
+# with what it said: ci:local would not run on what CI tested the commit against.
+release_siblings_at_pins() {
+  local said
+  said="$(sh .agents/siblings at-pins 2>&1)" && return 0
+  release_refuse "A sibling beside this checkout is not clean at the commit siblings.lock pins, so ci:local
+would not run on what CI tested this commit against:
+$(printf '%s\n' "$said" | sed 's/^/  /')
+
+  Fix: do what the lines above say for each (sh .agents/siblings status shows every pin beside its
+  sibling), then run the release again."
+}
+
+# release_licence <text> [<copy>...]: refuses (release_refuse) where <text>, LICENSE.txt or
+# LICENCE.fr.txt, is missing from sdk-typescript, checked out beside this repository, or where
+# <text> here, or a <copy> of it such as a package's own, differs from its bytes: every SDK ships
+# the licence of the TypeScript packages byte for byte.
+release_licence() {
+  local text="$1" typescript copy
+  shift
+  typescript="$(cd .. && pwd -P)/sdk-typescript"
+  if [ ! -f "$typescript/$text" ]; then
+    release_refuse "$typescript/$text is missing, so nothing holds $text to the licence the TypeScript
+packages ship.
+
+  Fix: clone sdk-typescript beside this repository, with: ${cloneCommand("sdk-typescript")},
+  then run the release again."
+    return 0
+  fi
+  for copy in "$text" "$@"; do
+    if [ ! -f "$copy" ] || ! cmp -s "$copy" "$typescript/$text"; then
+      release_refuse "$copy differs from sdk-typescript's $text, and every SDK ships the TypeScript packages'
+licence byte for byte.
+
+  Fix: copy sdk-typescript's $text over it, commit it, push main, then run the release again once
+  CI passed."
+    fi
+  done
+}
+
 # release_by_a_person: a release is a person's, so an agent's shell is refused, whatever terminal it
 # was given (\`script\` gives one to anything): Claude Code sets CLAUDECODE in every shell it starts.
 release_by_a_person() {
@@ -2796,24 +3055,68 @@ release_ci() {
   release_ci=unknown
   release_ci_id=""
   release_ci_why=""
-  local depot out
-  depot="$(command -v depot 2>/dev/null || mise which depot 2>/dev/null || true)"
-  if [ -z "$depot" ]; then
+  local out
+  if [ -z "$(release_depot)" ]; then
     release_ci_why="depot is not installed (mise.toml pins it: mise install)"
     return 0
   fi
-  # Every status: with none named, depot lists queued and running runs alone.
-  if ! out="$("$depot" ci run list --repo "$RELEASE_KEY" --sha "$1" --status queued --status running --status finished --status failed --status cancelled -n 50 --output json </dev/null 2>&1)"; then
+  if [ -z "$(release_jq)" ]; then
+    release_ci_why="jq, which reads depot's answers, is not installed (mise.toml pins it: mise install)"
+    return 0
+  fi
+  if ! out="$(release_runs "$1")"; then
     release_ci_why="depot cannot list the CI runs: $(printf '%s\n' "$out" | sed -n 1p)"
     return 0
   fi
-  # Depot lists a run for each push, the latest first, and others on the same commit: a tag pushed
-  # there (mirror.yml alone), \`depot ci run\` on uncommitted work, a schedule. CI's is the latest
-  # one a push of a branch started.
-  out="$(printf '%s\n' "$out" | awk 'BEGIN { RS = "}" } /"ref": *"refs\/heads\// && /"trigger": *"push"/ { print; exit }' | tr ',{' '\n\n')"
-  release_ci="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"status":[[:space:]]*"\([a-z_]*\)".*/\1/p' | sed -n 1p)"
-  release_ci_id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"run_id":[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n 1p)"
-  [ -n "$release_ci" ] || release_ci=none
+  # Depot lists a run for each push, and others on the same commit: a tag pushed there (mirror.yml
+  # alone), \`depot ci run\` on uncommitted work, a schedule. CI's is the newest one a push of a
+  # branch started: the latest created_at, and on a tie the first listed, as depot lists the newest first.
+  if ! release_ci_id="$(printf '%s\n' "$out" | "$(release_jq)" -r '[(. // [])[] | select(.trigger == "push" and ((.ref // "") | startswith("refs/heads/")))] | to_entries | sort_by([(.value.created_at // ""), -.key]) | last | .value.run_id // empty' 2>/dev/null)"; then
+    release_ci_id=""
+    release_ci_why="depot's list of runs is no JSON: $(printf '%s\n' "$out" | sed -n 1p)"
+    return 0
+  fi
+  if [ -z "$release_ci_id" ]; then
+    release_ci=none
+    return 0
+  fi
+  # The run's own status is the worst of every workflow the push started, mirror.yml's among them,
+  # whose failure says nothing of the gate: CI's is the status of the run's ci.yml.
+  release_workflow_of "$release_ci_id" ci.yml
+  release_ci="$release_workflow"
+  if [ -z "$release_ci" ]; then
+    release_ci=unknown
+    release_ci_why="$release_workflow_why"
+  fi
+}
+
+# release_depot, release_jq: the Depot CLI and jq, from PATH or mise; nothing where neither has it.
+release_depot() { command -v depot 2>/dev/null || mise which depot 2>/dev/null || true; }
+release_jq() { command -v jq 2>/dev/null || mise which jq 2>/dev/null || true; }
+
+# release_runs <commit>: every run Depot lists for this repository on <commit>, as JSON. Every status
+# is named: with none, depot lists queued and running runs alone.
+release_runs() {
+  "$(release_depot)" ci run list --repo "$RELEASE_KEY" --sha "$1" --status queued --status running --status finished --status failed --status cancelled -n 50 --output json </dev/null 2>&1
+}
+
+# release_workflow_of <run> <workflow file>: the status depot describes for that workflow of the run,
+# in $release_workflow (queued, running, finished, failed or cancelled), empty where the run holds
+# none or depot cannot say, and $release_workflow_why then says why. $release_attempt is the last
+# attempt of the first of its jobs that did not finish, whose log says what went wrong.
+release_workflow_of() {
+  release_workflow=""
+  release_workflow_why=""
+  release_attempt=""
+  local out
+  if ! out="$("$(release_depot)" ci status "$1" --output json </dev/null 2>&1)"; then
+    release_workflow_why="depot cannot describe run $1: $(printf '%s\n' "$out" | sed -n 1p)"
+    return 0
+  fi
+  out="$(printf '%s\n' "$out" | "$(release_jq)" -r --arg file "$2" '[.workflows[]? | select(.workflow_path == $file or ((.workflow_path // "") | endswith("/" + $file)))][0] // empty | [(.status // ""), ([.jobs[]? | select(.status != "finished")][0].attempts[-1].attempt_id // "")] | @tsv' 2>/dev/null || true)"
+  release_workflow="$(printf '%s' "$out" | cut -f1)"
+  release_attempt="$(printf '%s' "$out" | cut -s -f2)"
+  [ -n "$release_workflow" ] || release_workflow_why="depot describes no $2 in run $1"
 }
 
 # release_ci_refusal <commit>: what stands in the way where CI did not finish green on <commit>,
@@ -2830,10 +3133,10 @@ release_ci_refusal() {
   Fix: wait for it (depot ci run list --repo $RELEASE_KEY --sha $1), then run the release again."
       ;;
     failed | cancelled)
-      printf '%s\n' "CI $release_ci on $short (run $release_ci_id), and a release tags only a commit CI passed.
+      printf '%s\n' "CI $release_ci on $short (ci.yml in run $release_ci_id), and a release tags only a commit CI passed.
 
-  Fix: read it (depot ci logs $release_ci_id), fix what it reports in a commit of its own, push it,
-  then run the release again."
+  Fix: read it (depot ci logs ${"$"}{release_attempt:-$release_ci_id}), fix what it reports in a commit of its own,
+  push it, then run the release again."
       ;;
     none)
       printf '%s\n' "CI never ran on $short, and a release tags only a commit CI passed.
@@ -2910,6 +3213,49 @@ release_date_unreleased() {
   ' "$1"
 }
 
+# release_unreleased <changelog>: the first line of notes under its \`## [Unreleased]\`, nothing
+# where it holds none.
+release_unreleased() {
+  awk '/^## \[Unreleased\]/ { inside = 1; next } inside && /^## \[/ { exit } inside && NF { print; exit }' "$1"
+}
+
+# release_notes_ready <changelog> <version>: stops a version script before it writes anything where
+# the release would say nothing of what it carries: the changelog is missing, or holds neither the
+# version's dated section, from a run before, nor a note under \`## [Unreleased]\`.
+release_notes_ready() {
+  [ -f "$1" ] || die "$1 is missing, so the release would say nothing of what it carries." \
+    "Write $1 with an \`## [Unreleased]\` section holding the notes, then run this again."
+  release_dated "$1" "$2" || [ -n "$(release_unreleased "$1")" ] \
+    || die "$1 has no section for $2 and nothing under \`## [Unreleased]\`, so the release would say nothing of what it carries." \
+      "Write what $2 carries under \`## [Unreleased]\`, then run this again."
+}
+
+# release_write <file> <new text's file>: the file takes the new text where the two differ, keeping
+# its own mode (cat, where mv would give it the temporary file's), and is added to
+# $release_written; where they do not, it is left as it is, so a version script run again changes
+# nothing. The new text's file is removed either way.
+release_written=""
+release_write() {
+  if ! cmp -s "$2" "$1"; then
+    cat "$2" >"$1"
+    release_written="$release_written $1"
+  fi
+  rm -f "$2"
+}
+
+# release_rewrite <file> <command> [<argument>...]: the file rewritten as the command prints it,
+# through release_write. A command that fails leaves the file as it was, and stops the script.
+release_rewrite() {
+  local file="$1" next
+  shift
+  next="$(mktemp)"
+  if ! "$@" >"$next"; then
+    rm -f "$next"
+    die "Rewriting $file failed, as the lines above say: it is left as it was."
+  fi
+  release_write "$file" "$next"
+}
+
 # release_tag <tag> <title> <notes file>: the annotated tag on HEAD, its message the title, a blank
 # line and the notes (the version's CHANGELOG.md section, as release_notes reads it), kept verbatim:
 # \`git tag\` drops each line that starts with # otherwise. mirror.yml makes the tag's GitHub
@@ -2944,47 +3290,106 @@ release_push_tag() {
   ok "Pushed $2 to $1."
 }
 
-# release_wait_mirror <tag>: waits until the mirror lists the tag as it is here, mirror.yml pushing
-# it there from Entire: RELEASE_WAIT_SECONDS at most (600), asking every RELEASE_POLL_SECONDS (15).
+# release_wait_mirror <tag>: waits until mirror.yml has mirrored the tag. Depot runs it on the push of
+# the tag, and that run, or one a later push of main or of a tag on the same commit started, pushes
+# the tag to the mirror and makes its GitHub Release, in one job: so the newest such runs since the
+# tag's own are the ones that say. Its concurrency group cancels the runs that wait while a later one
+# does, which pushes every tag too; and the tags of one release, pushed together, start runs in the
+# same second, which depot lists in no order that says which ran. So the runs of that newest second
+# are read together: one still going is waited for, one finished means the tag is mirrored, and else,
+# a failed or cancelled one, the mirror is asked once: where it holds the tag (pushed by hand with
+# .agents/mirror), the release goes on, warning that its Release was not read; where it does not, the
+# wait stops at once, with the end of the run's log, since waiting would not change it. No GitHub API is asked, so no anonymous
+# limit is spent. RELEASE_WAIT_SECONDS at most (600), asking every RELEASE_POLL_SECONDS (15). Where
+# depot or jq is missing, the mirror alone is asked whether it lists the tag.
 release_wait_mirror() {
-  local made listed waited=0 limit="${"$"}{RELEASE_WAIT_SECONDS:-600}" poll="${"$"}{RELEASE_POLL_SECONDS:-15}"
+  local made commit listed run runs going finished failed failed_attempt cancelled out waited=0 limit="${"$"}{RELEASE_WAIT_SECONDS:-600}" poll="${"$"}{RELEASE_POLL_SECONDS:-15}" runs=yes
   made="$(git rev-parse "refs/tags/$1")"
-  info "Waiting for the mirror, $RELEASE_MIRROR, to list $1: mirror.yml pushes it there from Entire, then makes its GitHub Release."
+  commit="$(git rev-parse "refs/tags/$1^{commit}")"
+  if [ -z "$(release_depot)" ] || [ -z "$(release_jq)" ]; then
+    warn "depot or jq is not installed, so mirror.yml's run is not read: the release checks that the mirror lists $1, and not its GitHub Release."
+    runs=no
+  fi
+  info "Waiting for mirror.yml to push $1 to the mirror, $RELEASE_MIRROR, and make its GitHub Release."
   while :; do
-    listed="$(release_remote_tag "$RELEASE_MIRROR" "$1")"
-    if [ -n "$listed" ]; then
-      [ "$listed" = "$made" ] || die "The mirror, $RELEASE_MIRROR, lists $1 at another object than the tag here, and mirror.yml never moves a tag." \
-        "Read its last runs: depot ci run list --repo $RELEASE_KEY"
-      ok "The mirror lists $1."
-      release_wait_github_release "$1"
-      return 0
+    if [ "$runs" = no ]; then
+      listed="$(release_remote_tag "$RELEASE_MIRROR" "$1")"
+      if [ -n "$listed" ]; then
+        [ "$listed" = "$made" ] || die "The mirror, $RELEASE_MIRROR, lists $1 at another object than the tag here, and mirror.yml never moves a tag." \
+          "Read its last runs: depot ci run list --repo $RELEASE_KEY"
+        ok "The mirror lists $1."
+        return 0
+      fi
+    elif out="$(release_runs "$commit")"; then
+      # The runs of the newest second since the tag's own run, of a push of main or of a release tag.
+      runs="$(printf '%s\n' "$out" | "$(release_jq)" -r --arg ref "refs/tags/$1" '
+        [(. // [])[] | select(.trigger == "push" and (.ref == "refs/heads/main" or ((.ref // "") | startswith("refs/tags/"))))] as $runs
+        | ([$runs[] | select(.ref == $ref) | (.created_at // "")] | max) as $tagged
+        | if $tagged == null then empty else
+            ([$runs[] | (.created_at // "") | select(. >= $tagged)] | max) as $newest
+            | $runs[] | select((.created_at // "") == $newest) | .run_id
+          end' 2>/dev/null || true)"
+      if [ -n "$runs" ]; then
+        going="" finished="" failed="" failed_attempt="" cancelled=""
+        for run in $runs; do
+          release_workflow_of "$run" mirror.yml
+          case "$release_workflow" in
+            queued | running) going=$run ;;
+            finished) finished=$run ;;
+            failed) [ -n "$failed" ] || { failed=$run; failed_attempt=$release_attempt; } ;;
+            cancelled) [ -n "$cancelled" ] || cancelled=$run ;;
+          esac
+        done
+        if [ -z "$going" ] && [ -n "$finished" ]; then
+          listed="$(release_remote_tag "$RELEASE_MIRROR" "$1")"
+          [ "$listed" = "$made" ] || die "mirror.yml finished in run $finished, and the mirror, $RELEASE_MIRROR, lists $1 at ${"$"}{listed:-nothing}, not at the tag here." \
+            "Read the run: depot ci status $finished"
+          ok "The mirror holds $1, and mirror.yml made its GitHub Release (run $finished): $RELEASE_MIRROR/releases/tag/$1"
+          return 0
+        elif [ -z "$going" ] && { [ -n "$failed" ] || [ -n "$cancelled" ]; }; then
+          if [ -n "$failed" ]; then
+            release_workflow=failed release_attempt=$failed_attempt run=$failed
+          else
+            release_workflow=cancelled release_attempt="" run=$cancelled
+          fi
+          # The mirror may hold the tag all the same: pushed by .agents/mirror by hand once the run
+          # failed, or by a run before it. Waiting would not change the run, so the mirror is asked
+          # once, and the run says no more than whether the Release was made.
+          listed="$(release_remote_tag "$RELEASE_MIRROR" "$1")"
+          if [ -n "$listed" ] && [ "$listed" = "$made" ]; then
+            warn "mirror.yml $release_workflow in run $run, and the mirror, $RELEASE_MIRROR, holds $1 at the tag here all the same: whether it has a GitHub Release was not read."
+            info "Check it: $RELEASE_MIRROR/releases/tag/$1. Where there is none, bash .agents/mirror makes it."
+            return 0
+          fi
+          [ -z "$listed" ] || die "mirror.yml $release_workflow in run $run, and the mirror, $RELEASE_MIRROR, lists $1 at another object than the tag here, which nothing that mirrors ever moves." \
+            "Compare them (git ls-remote $RELEASE_MIRROR refs/tags/$1) before anything else."
+          release_mirror_failed "$1" "$run"
+        fi
+      fi
     fi
     [ "$waited" -lt "$limit" ] || break
     sleep "$poll"
     # A poll of 0 (a test's) still counts a second, so the wait ends.
     waited=$((waited + (poll > 0 ? poll : 1)))
   done
-  die "The mirror, $RELEASE_MIRROR, does not list $1 after $waited seconds; the tag is on Entire." \
-    "mirror.yml pushes it there: depot ci run list --repo $RELEASE_KEY shows its runs, and depot ci logs <run> the one for $1." \
-    "Once it has run, run the release again: it finds the tag on Entire and waits for the mirror alone."
+  die "mirror.yml has not mirrored $1 after $waited seconds; the tag is on Entire." \
+    "depot ci run list --repo $RELEASE_KEY --sha $commit lists its runs, and depot ci status <run> says where each stands." \
+    "Once one has run, run the release again: it finds the tag on Entire and waits for the mirror alone."
 }
 
-# release_wait_github_release <tag>: waits until GitHub lists the tag's Release, which mirror.yml
-# makes once the tag is on the mirror, asking its public API every 20 seconds, five minutes at most.
-# A mirror that is no GitHub repository (a test's stand-in) has none to wait for.
-release_wait_github_release() {
-  local api waited=0
-  case "$RELEASE_MIRROR" in https://github.com/*) ;; *) return 0 ;; esac
-  command -v curl >/dev/null 2>&1 || { warn "curl is not on PATH, so whether GitHub made the Release of $1 is not checked."; return 0; }
-  api="https://api.github.com/repos/${"$"}{RELEASE_MIRROR#https://github.com/}/releases/tags/$1"
-  while ! curl -fsS -o /dev/null "$api" 2>/dev/null; do
-    [ "$waited" -lt 300 ] || die "GitHub lists no Release of $1 after five minutes, though the mirror holds the tag." \
-      "mirror.yml makes it: depot ci run list --repo $RELEASE_KEY shows its runs; MIRROR_GITHUB_TOKEN may have expired or lack the repository." \
-      "Once it has run, run the release again: it finds everything else done and waits for the Release alone."
-    sleep 20
-    waited=$((waited + 20))
-  done
-  ok "GitHub has the Release of $1: $RELEASE_MIRROR/releases/tag/$1"
+# release_mirror_failed <tag> <run>: stops the release where mirror.yml failed in <run>, with the end
+# of its log, which says what GitHub answered.
+release_mirror_failed() {
+  local log=""
+  [ -z "$release_attempt" ] || log="$("$(release_depot)" ci logs "$release_attempt" </dev/null 2>&1 | tail -n 20 || true)"
+  if [ -n "$log" ]; then
+    echo "" >&2
+    echo "The end of mirror.yml's log (depot ci logs $release_attempt):" >&2
+    printf '%s\n' "$log" | sed 's/^/  /' >&2
+  fi
+  die "mirror.yml $release_workflow in run $2, and the mirror, $RELEASE_MIRROR, does not list $1; the tag is on Entire." \
+    "Fix what its log says, then run bash .agents/mirror from this clone: it pushes the tag and makes its GitHub Release, as mirror.yml would." \
+    "Then run the release again: it finds the tag on Entire and on the mirror, and goes on."
 }
 
 # release_ran <step> <commit>: whether <step> passed here on <commit>, as release_record wrote it,
@@ -3014,6 +3419,242 @@ release_lock() {
   done
   RELEASE_LOCK="$lock"
   trap 'rm -f "$RELEASE_LOCK"' EXIT
+}
+
+# release_ci_local <start> [<env option>...]: the part of the gate CI cannot run, once per commit.
+# Where it passed here on $release_head already, nothing runs. Otherwise \`mise run disk:check\` runs
+# on its own, since it passes under CI without looking; then <start>, a function that starts each
+# device ci:local's suites run on where none runs (release_start_simulator, release_start_emulator),
+# or \`:\`; then \`CI=true mise run ci:local\`. Both run through \`env <env option>...\`, so \`-u NAME\`
+# keeps a credential the release took from them. What passed must be the commit as it stands, so a
+# tree ci:local left changed stops the release, naming what changed. Then it is recorded as passed
+# (release_record), and a release run again skips it.
+release_ci_local() {
+  local start="$1" short left
+  shift
+  short="$(printf '%s' "$release_head" | cut -c1-12)"
+  if release_ran ci-local "$release_head"; then
+    ok "mise run ci:local passed here on $short already: not run again."
+    return 0
+  fi
+  info "The part of the gate CI cannot run, on $short: mise run disk:check, the devices its suites run on, then CI=true mise run ci:local."
+  env "$@" mise run disk:check || die "The disk check stopped the release before ci:local, as the lines above say: nothing was tagged, pushed or published." \
+    "Make the room it names, then run the release again."
+  "$start"
+  env "$@" CI=true mise run ci:local || die "mise run ci:local failed on $short, as the lines above say: nothing was tagged, pushed or published." \
+    "Where the commit is at fault, fix it in a commit of its own, push main, then run the release again once CI passed on it." \
+    "Where the machine was (a device that went away, a test that passes on a second run), run the release again."
+  left="$(git status --porcelain --untracked-files=normal)"
+  [ -z "$left" ] || die "mise run ci:local passed and left changes in the tree, so what passed is not the commit alone: nothing was tagged, pushed or published.
+$(printf '%s\n' "$left" | sed 's/^/  /')" \
+    "Read what changed (git status): commit what belongs in a commit of its own and push main, or set the rest aside, then run the release again."
+  release_record ci-local "$release_head"
+  ok "mise run ci:local passed on $short."
+}
+
+# The devices a repository's ci:local runs its device suites on. A release starts what is not running,
+# and never asks the person to: each waits RELEASE_DEVICE_WAIT seconds at most (300) to boot, and stays
+# running after the release, which resumes on it and cannot know who else uses it. The repository's
+# own mise.toml names them, and pins the tools that reach them (xcrun is Xcode's).
+
+# release_mise_value <key>: the quoted value mise.toml gives <key> on a line of its own.
+release_mise_value() { sed -n 's/^'"$1"'[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' mise.toml 2>/dev/null | sed -n 1p; }
+
+# release_without_secrets <command> [<argument>...]: <command>, in a subshell that holds none of the
+# credentials release_secret exported (RELEASE_SECRET_NAMES). adb's first call forks the adb server,
+# and an emulator or a simulator boot outlives the release: none of them is handed a credential.
+release_without_secrets() {
+  (
+    for secret in ${"$"}{RELEASE_SECRET_NAMES:-}; do unset "$secret"; done
+    "$@"
+  )
+}
+
+# release_simulator_lookup <listed>: the udid and the state, tab-separated, of the iOS simulator
+# mise.toml names (ios_simulator, on ios_runtime) among those <listed> (xcrun simctl list devices
+# available --json) holds, nothing where it holds none.
+release_simulator_lookup() {
+  "$(release_jq)" -r --arg name "$(release_mise_value ios_simulator)" --arg suffix ".iOS-$(release_mise_value ios_runtime | tr . -)" '[.devices | to_entries[] | select(.key | endswith($suffix)) | .value[] | select(.name == $name)] | first // empty | [.udid, .state] | @tsv' <<<"$1"
+}
+
+# release_simulator_booted <listed>: whether <listed> holds an iOS simulator that has booted.
+release_simulator_booted() {
+  "$(release_jq)" -e '[.devices | to_entries[] | select(.key | contains(".SimRuntime.iOS-")) | .value[] | select(.state == "Booted")] | length > 0' <<<"$1" >/dev/null 2>&1
+}
+
+# release_simulator_refusal [any]: a refusal (release_refuse) where the iOS simulator
+# release_start_simulator would boot cannot be, asked of xcrun without starting anything: Xcode
+# missing, or no simulator of the name and runtime mise.toml names. So the checks, --check among them,
+# stop a release whose device does not exist before it asks or runs anything. With "any", a simulator
+# booted already will do, as release_start_simulator any takes it.
+release_simulator_refusal() {
+  local listed name runtime
+  if ! command -v xcrun >/dev/null 2>&1 || ! listed="$(release_without_secrets xcrun simctl list devices available --json 2>/dev/null)"; then
+    release_refuse "xcrun cannot list the iOS simulators here, and mise run ci:local runs the device suites on one,
+which Xcode alone runs, on macOS.
+
+  Fix: run the release on a Mac with Xcode, opened once so it finishes installing."
+    return 0
+  fi
+  if [ -z "$(release_jq)" ]; then
+    release_refuse "jq, which reads the simulators xcrun lists, is not installed.
+
+  Fix: mise install, then run the release again."
+    return 0
+  fi
+  [ "${"$"}{1:-}" != any ] || ! release_simulator_booted "$listed" || return 0
+  name="$(release_mise_value ios_simulator)"
+  runtime="$(release_mise_value ios_runtime)"
+  if [ -z "$name" ] || [ -z "$runtime" ]; then
+    release_refuse "mise.toml names no iOS simulator for the device suites (ios_simulator, ios_runtime), and none is booted.
+
+  Fix: name one there, or boot one (xcrun simctl boot <device>), then run the release again."
+  elif [ -z "$(release_simulator_lookup "$listed")" ]; then
+    release_refuse "The iOS simulator $name (iOS $runtime) is not among those Xcode offers here, and mise run ci:local
+runs the device suites on it.
+
+  Fix: install iOS $runtime and add an $name on it (Xcode, Settings, Components), then run the
+  release again."
+  fi
+}
+
+# release_start_simulator [any]: the iOS simulator mise.toml names (ios_simulator, on ios_runtime),
+# booted, and waited for until it has booted. With "any", a simulator booted already will do. None of
+# its calls is handed a credential (release_without_secrets); one that cannot start stops the release.
+release_start_simulator() {
+  release_without_secrets release_start_simulator_now "$@" || exit 1
+}
+release_start_simulator_now() {
+  local listed name runtime found udid state pid waited=0 limit="${"$"}{RELEASE_DEVICE_WAIT:-300}"
+  command -v xcrun >/dev/null 2>&1 || die "xcrun is not installed, and the device suites run on an iOS simulator." "Run the release on a Mac with Xcode."
+  [ -n "$(release_jq)" ] || die "jq, which reads the simulators xcrun lists, is not installed." "mise install"
+  listed="$(xcrun simctl list devices available --json 2>/dev/null)" || die "xcrun cannot list the iOS simulators, and the device suites run on one." "Open Xcode once, so it finishes installing, then run the release again."
+  if [ "${"$"}{1:-}" = any ] && release_simulator_booted "$listed"; then
+    return 0
+  fi
+  name="$(release_mise_value ios_simulator)"
+  runtime="$(release_mise_value ios_runtime)"
+  [ -n "$name" ] && [ -n "$runtime" ] || die "No iOS simulator is booted, and mise.toml names none to start (ios_simulator, ios_runtime)." "Name one there, or boot one (xcrun simctl boot <device>), then run the release again."
+  found="$(release_simulator_lookup "$listed")"
+  [ -n "$found" ] || die "The iOS simulator $name (iOS $runtime) is not among those Xcode offers here, and the device suites run on it." "Install iOS $runtime and add an $name on it (Xcode, Settings, Components), then run the release again."
+  udid="$(printf '%s' "$found" | cut -f1)"
+  state="$(printf '%s' "$found" | cut -f2)"
+  [ "$state" != Booted ] || return 0
+  info "Starting the iOS simulator $name (iOS $runtime)."
+  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$limit" ]; then
+      kill "$pid" 2>/dev/null || true
+      die "The iOS simulator $name has not booted in $limit seconds; nothing was tagged or published." "Start it by hand (xcrun simctl boot $udid), then run the release again."
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid" || die "The iOS simulator $name did not boot; nothing was tagged or published." "Start it by hand (xcrun simctl boot $udid), then run the release again."
+  ok "The iOS simulator $name is running, and stays so after the release."
+}
+
+# release_emulator_booted: the serial of an Android emulator adb reaches that has booted, nothing where
+# none has. adb is asked without the release's credentials, since its first call forks its server.
+release_emulator_booted() {
+  local serial
+  for serial in $(release_without_secrets adb devices 2>/dev/null | awk 'NR > 1 && $1 ~ /^emulator-[0-9]+$/ { print $1 }'); do
+    if [ "$(release_without_secrets adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r[:space:]')" = 1 ]; then
+      printf '%s\n' "$serial"
+      return 0
+    fi
+  done
+}
+
+# release_emulator_avd: the AVD the repository's android:emulator task creates, the --name its
+# avdmanager line in mise.toml gives.
+release_emulator_avd() { sed -n 's/.*avdmanager create avd .*--name \([^[:space:]"'"'"']*\).*/\1/p' mise.toml 2>/dev/null | sed -n 1p; }
+
+# release_emulator_refusal: a refusal (release_refuse) where the Android emulator
+# release_start_emulator would start cannot be, asked without starting one: adb or the emulator
+# missing, or the AVD android:emulator creates absent here. One running already will do.
+release_emulator_refusal() {
+  local avd
+  if ! command -v adb >/dev/null 2>&1; then
+    release_refuse "adb is not installed, and mise run ci:local runs the device tests on an Android emulator.
+
+  Fix: mise install, then mise run android:packages, then run the release again."
+    return 0
+  fi
+  [ -z "$(release_without_secrets adb devices 2>/dev/null | awk 'NR > 1 && $1 ~ /^emulator-/')" ] || return 0
+  avd="$(release_emulator_avd)"
+  if ! command -v emulator >/dev/null 2>&1; then
+    release_refuse "The Android emulator is not installed, and mise run ci:local runs the device tests on it.
+
+  Fix: mise run android:packages, then run the release again."
+  elif [ -z "$avd" ] || ! release_without_secrets emulator -list-avds 2>/dev/null | grep -qxF "$avd"; then
+    release_refuse "The Android emulator ${"$"}{avd:-mise.toml names} does not exist here, and mise run ci:local runs the device
+tests on it.
+
+  Fix: mise run android:emulator, then run the release again."
+  fi
+}
+
+# release_start_emulator: the Android emulator the repository's android:emulator task creates (the
+# --name its avdmanager line gives), started where none runs, in a process group a Ctrl-C of the
+# release does not reach, and waited for until it has booted. Its output goes to emulator.log,
+# beside what release_record keeps in git's own directory. One that is starting already is waited
+# for. None of its calls is handed a credential (release_without_secrets): adb's server and the
+# emulator outlive the release. One that cannot start stops the release.
+release_start_emulator() {
+  release_without_secrets release_start_emulator_now || exit 1
+}
+release_start_emulator_now() {
+  local avd log pid="" waited=0 limit="${"$"}{RELEASE_DEVICE_WAIT:-300}"
+  command -v adb >/dev/null 2>&1 || die "adb is not installed, and the device suites run on an Android emulator." "mise install, then mise run android:packages, then run the release again."
+  [ -z "$(release_emulator_booted)" ] || return 0
+  avd="$(release_emulator_avd)"
+  if [ -z "$(adb devices 2>/dev/null | awk 'NR > 1 && $1 ~ /^emulator-/')" ]; then
+    command -v emulator >/dev/null 2>&1 || die "The Android emulator is not installed, and the device suites run on it." "mise run android:packages, then run the release again."
+    [ -n "$avd" ] && emulator -list-avds 2>/dev/null | grep -qxF "$avd" || die "The Android emulator ${"$"}{avd:-mise.toml names} does not exist here, and the device suites run on it." "mise run android:emulator, then run the release again."
+    log="$(release_git_dir)/mountaya/release/emulator.log"
+    mkdir -p "$(dirname "$log")"
+    info "Starting the Android emulator $avd."
+    (
+      trap '' INT HUP
+      exec emulator -avd "$avd" -gpu host
+    ) >"$log" 2>&1 </dev/null &
+    pid=$!
+  else
+    info "Waiting for the Android emulator that is starting."
+  fi
+  while [ -z "$(release_emulator_booted)" ]; do
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      die "The Android emulator $avd stopped as it started; nothing was tagged or published." "Read $log, start it by hand (mise run android:emulator), then run the release again."
+    fi
+    [ "$waited" -lt "$limit" ] || die "The Android emulator has not booted in $limit seconds; nothing was tagged or published." "Start it by hand, then run the release again."
+    sleep 1
+    waited=$((waited + 1))
+  done
+  ok "The Android emulator $(release_emulator_booted) is running, and stays so after the release."
+}
+
+# release_devices <start>: --devices, which the workspace's release runs in each repository before
+# any release, so the devices have booted by the time ci:local runs on them: <start>, as
+# release_ci_local takes it, then the script ends. Where ci:local passed here on HEAD already and
+# HEAD is what the release tags, the version commit or a version tagged, the release runs it no
+# more, and nothing is started; where the version commit is still to come, the suites run again on
+# it, and the devices are started for it whatever HEAD passed. Nothing else is checked or run.
+release_devices() {
+  local head
+  head="$(git rev-parse HEAD)"
+  if release_ran ci-local "$head" && {
+    [ -z "${"$"}{release_version:-}" ] ||
+      [ "$(git log -1 --format=%s HEAD)" = "version: Release v$release_version" ] ||
+      git rev-parse -q --verify "refs/tags/v$release_version" >/dev/null
+  }; then
+    ok "mise run ci:local passed here on $(printf '%s' "$head" | cut -c1-12) already, so the release runs no device suite: no device is started."
+    exit 0
+  fi
+  "$1"
+  ok "Every device ci:local runs on is running: nothing else was checked or run."
+  exit 0
 }
 
 # release_keychain <NAME>: the value the Keychain keeps for NAME, nothing where it keeps none. A
@@ -3059,22 +3700,91 @@ release_forget_hint() {
   printf 'for account in %s %s.2 %s.3 %s.4; do security delete-generic-password -s %s -a "$account"; done' "$1" "$1" "$1" "$1" "$RELEASE_KEYCHAIN_SERVICE"
 }
 
+# release_forget <NAME>...: forgets what the Keychain keeps for each NAME, its chunks included, so the
+# next release reads it from 1Password or asks for it. Nothing kept is no error.
+release_forget() {
+  local name index
+  command -v security >/dev/null 2>&1 || return 0
+  for name in "$@"; do
+    security delete-generic-password -s "$RELEASE_KEYCHAIN_SERVICE" -a "$name" >/dev/null 2>&1 || true
+    index=2
+    while security delete-generic-password -s "$RELEASE_KEYCHAIN_SERVICE" -a "$name.$index" >/dev/null 2>&1; do
+      index=$((index + 1))
+    done
+    ok "The Keychain keeps no $name now."
+  done
+}
+
+# release_op_ref <NAME>: where 1Password holds NAME, an op:// reference: RELEASE_OP_<NAME> where it is
+# set, else the field "credential" of the item named NAME in the vault RELEASE_OP_VAULT; nothing where
+# neither is set, and 1Password is then not asked.
+release_op_ref() {
+  local ref
+  ref="$(printenv "RELEASE_OP_$1" || true)"
+  if [ -z "$ref" ] && [ -n "${"$"}{RELEASE_OP_VAULT:-}" ]; then ref="op://$RELEASE_OP_VAULT/$1/credential"; fi
+  printf '%s' "$ref"
+}
+
+# release_onepassword <NAME>: the value 1Password holds at NAME's reference, nothing where none is set.
+# Where op is missing or cannot read it, it says so on standard error, and the Keychain is asked next.
+release_onepassword() {
+  local ref
+  ref="$(release_op_ref "$1")"
+  [ -n "$ref" ] || return 0
+  if ! command -v op >/dev/null 2>&1; then
+    warn "$1 is to be read from 1Password ($ref), and op is not installed (brew install 1password-cli): the Keychain is asked instead."
+    return 0
+  fi
+  op read --no-newline "$ref" 2>/dev/null || warn "1Password did not give $1 from $ref (unlocked, signed in, the item and its field there?): the Keychain is asked instead."
+}
+
+# release_signing_key <armored secret key>: whether it is the key this repository signs with, named by
+# RELEASE_SIGNING_FINGERPRINT where set, and unexpired. It names the key's fingerprint and expiry
+# either way, and says why where it is not. The key reaches gpg on its standard input, and nothing is
+# imported.
+release_signing_key() {
+  local listed fingerprint expires day
+  command -v gpg >/dev/null 2>&1 || { echo "gpg is not installed, so the key cannot be read: brew install gnupg." >&2; return 1; }
+  listed="$(printf '%s\n' "$1" | gpg --batch --with-colons --show-keys 2>/dev/null || true)"
+  fingerprint="$(printf '%s\n' "$listed" | awk -F: '$1 == "sec" || $1 == "pub" { primary = 1; next } primary && $1 == "fpr" { print $10; exit }')"
+  [ -n "$fingerprint" ] || { echo "gpg reads no key from it: it is no ASCII-armoured key." >&2; return 1; }
+  expires="$(printf '%s\n' "$listed" | awk -F: '$1 == "sec" || $1 == "pub" { print $7; exit }')"
+  if [ -z "$expires" ]; then
+    day=never
+  else
+    day="$(date -u -r "$expires" +%Y-%m-%d 2>/dev/null || date -u -d "@$expires" +%Y-%m-%d)"
+  fi
+  info "The signing key is $fingerprint, expiring $day."
+  if [ -n "${"$"}{RELEASE_SIGNING_FINGERPRINT:-}" ] && [ "$fingerprint" != "$RELEASE_SIGNING_FINGERPRINT" ]; then
+    echo "It is not the key this repository signs with, $RELEASE_SIGNING_FINGERPRINT." >&2
+    return 1
+  fi
+  if [ -n "$expires" ] && [ "$expires" -le "$(date +%s)" ]; then
+    echo "It expired on $day." >&2
+    return 1
+  fi
+}
+
 # release_secret <NAME> <what it is> [<check> [multiline]]: exports NAME, from the environment, else
-# the macOS Keychain (service $RELEASE_KEYCHAIN_SERVICE, account NAME), else asked for with the input
-# hidden where a terminal is attached. A multiline value is an armored key, read whole, through its
-# "-----END ... -----" line, whatever blank lines it holds. <check>, a function given the value,
-# says whether it works, and prints why where it does not. A value asked for that works is offered
-# to be kept in the Keychain. Nothing is written to a file, and the value never stands on a command
-# line.
+# 1Password (release_op_ref), else the macOS Keychain (service $RELEASE_KEYCHAIN_SERVICE, account NAME),
+# else asked for with the input hidden where a terminal is attached, and says where it came from. A
+# multiline value is an armored key, read whole, through its "-----END ... -----" line, whatever blank
+# lines it holds. <check>, a function given the value, says whether it works, and prints why where it
+# does not. A value asked for that works is offered to be kept in the Keychain, and how to keep it in
+# 1Password is shown. Nothing is written to a file, and the value never stands on a command line.
 release_secret() {
-  local name="$1" what="$2" check="${"$"}{3:-}" multiline="${"$"}{4:-}" value="" from=environment line
+  local name="$1" what="$2" check="${"$"}{3:-}" multiline="${"$"}{4:-}" value="" from=environment line source
   value="$(printenv "$name" || true)"
+  if [ -z "$value" ]; then
+    value="$(release_onepassword "$name")"
+    [ -z "$value" ] || from=1Password
+  fi
   if [ -z "$value" ]; then
     value="$(release_keychain "$name")"
     [ -z "$value" ] || from=Keychain
   fi
   if [ -z "$value" ]; then
-    [ -t 0 ] || die "$name, $what, is in neither the environment nor the Keychain, and nothing can ask for it here." \
+    [ -t 0 ] || die "$name, $what, is in neither the environment, 1Password nor the Keychain, and nothing can ask for it here." \
       "Run the release from a terminal: it asks for it, and offers to keep it in the Keychain."
     if [ -n "$multiline" ]; then
       printf '%s, %s (paste it whole: it ends at its -----END line): ' "$name" "$what" >&2
@@ -3099,14 +3809,32 @@ release_secret() {
     [ -n "$value" ] || die "No value was given for $name, $what." "Run the release again, and give it."
     from=prompt
   fi
+  case "$from" in
+    1Password) source="1Password ($(release_op_ref "$name"))" ;;
+    Keychain) source="the Keychain ($RELEASE_KEYCHAIN_SERVICE)" ;;
+    prompt) source="what was typed" ;;
+    *) source="the environment" ;;
+  esac
+  info "$name, $what: from $source."
   if [ -n "$check" ] && ! "$check" "$value"; then
-    if [ "$from" = Keychain ]; then
-      die "$name, $what, from the Keychain, does not work: the line above says why." \
-        "Forget it ($(release_forget_hint "$name")), then run the release again, which asks for it."
-    fi
-    die "$name, $what, from the $from, does not work: the line above says why." "Run the release again with the right value."
+    case "$from" in
+      Keychain)
+        die "$name, $what, from $source, does not work: the line above says why." \
+          "Forget it (release --forget, or $(release_forget_hint "$name")), then run the release again, which reads it from 1Password or asks for it."
+        ;;
+      1Password)
+        die "$name, $what, from $source, does not work: the line above says why." \
+          "Put the right value in that 1Password item, then run the release again."
+        ;;
+    esac
+    die "$name, $what, from $source, does not work: the line above says why." "Run the release again with the right value."
   fi
   export "$name=$value"
+  # Named, so what outlives the release (an emulator it starts) is started without it.
+  RELEASE_SECRET_NAMES="${"$"}{RELEASE_SECRET_NAMES:-} $name"
+  if [ "$from" = prompt ]; then
+    info "To keep $name in 1Password, which the release reads first: an item named $name in a vault of yours, its value in a field named credential (pasted in the app, never on a command line), then export RELEASE_OP_VAULT=<that vault>."
+  fi
   if [ "$from" = prompt ] && command -v security >/dev/null 2>&1; then
     printf 'Keep %s in the Keychain (%s), so the next release need not ask? [y/N] ' "$name" "$RELEASE_KEYCHAIN_SERVICE" >&2
     read -r line || line=""
@@ -3135,7 +3863,8 @@ function commonShell() {
     "# before it has any effect, and `node ../ai/scripts/apply.mjs --check` fails one that",
     "# does not.",
     "#",
-    "# Sourced, never executed: . \"$(dirname \"$0\")/lib/common.sh\"",
+    "# Sourced, never executed: . \"$(dirname \"$0\")/lib/common.sh\", and from a script one folder",
+    "# down: . \"$(dirname \"$0\")/../lib/common.sh\"",
     "# bash 3.2, because macOS still ships it as /bin/bash, and safe under `set -euo pipefail`.",
     "",
     "if [ -t 1 ]; then",
@@ -3213,6 +3942,309 @@ function commonShell() {
     "}",
     "",
   ].join("\n");
+}
+
+// scripts/lib/upkeep.sh, in a repository whose manifest sets `upkeep`: what its disk check, its clean
+// of the repository and its prune of the toolchains every checkout on the machine shares have in
+// common, so each of those scripts keeps only what its toolchain needs.
+function upkeepShell() {
+  return String.raw`#!/usr/bin/env bash
+# ${GENERATED}
+#
+# What the upkeep scripts of a repository with a heavy toolchain share (its manifest's \`upkeep\`):
+# the check of the free disk the gate starts with, the clean of what the builds left behind inside
+# the repository, and the prune of the toolchains every checkout on the machine shares, which is a
+# person's to run. Neither deletes what it cannot account for: a clean stays inside the repository,
+# a prune keeps what any checkout beside this one pins and what a running process holds open, and
+# each can list what it would delete without deleting it.
+#
+# Sourced, never executed, after lib/common.sh: . "$(dirname "$0")/lib/upkeep.sh", and from a
+# script one folder down: . "$(dirname "$0")/../lib/upkeep.sh"
+# bash 3.2, because macOS still ships it as /bin/bash, and safe under \`set -euo pipefail\`.
+
+# The repository's root, read from where this file sits (scripts/lib/), whatever directory the
+# script was started from and whichever folder of scripts/ it sits in.
+upkeep_root="$(cd "$(dirname "${"$"}{BASH_SOURCE[0]}")/../.." && pwd -P)"
+
+# What a clean or a prune found (upkeep_found paths, upkeep_freed_kb kilobytes of them) and kept
+# because a process held it open (upkeep_kept_open), and whether it only lists what it would delete
+# (upkeep_lists), which upkeep_options sets.
+upkeep_found=0
+upkeep_freed_kb=0
+upkeep_kept_open=0
+upkeep_lists=0
+upkeep_all=0
+upkeep_dry_run=0
+upkeep_yes=0
+
+# upkeep_script: the running script's path from the repository's root, which a hint names.
+upkeep_script() {
+  local at="/$0"
+  printf 'scripts/%s' "${"$"}{at##*/scripts/}"
+}
+
+# upkeep_options <option>... -- <argument>...: the script's arguments, each one of the <option>s it
+# takes, --all (every build directory, not only those nothing uses), --dry-run (list, delete
+# nothing) and --yes (delete what a prune lists), read into $upkeep_all, $upkeep_dry_run and
+# $upkeep_yes, 1 where given and 0 where not. A bare \`--\`, which \`mise run <task> -- <arguments>\`
+# can pass on, is skipped, and anything else stops the script, pointing at its --help. A script that
+# takes --yes lists alone without it, and one that takes --dry-run lists alone with it: that is
+# $upkeep_lists, which remove and prune follow.
+upkeep_options() {
+  local offered=" " argument
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    offered="$offered$1 "
+    shift
+  done
+  [ "$#" -eq 0 ] || shift
+  upkeep_all=0
+  upkeep_dry_run=0
+  upkeep_yes=0
+  for argument in "$@"; do
+    [ "$argument" != -- ] || continue
+    case "$offered" in
+      *" $argument "*) ;;
+      *) die "Unknown argument: $argument" "bash $(upkeep_script) --help" ;;
+    esac
+    case "$argument" in
+      --all) upkeep_all=1 ;;
+      --dry-run) upkeep_dry_run=1 ;;
+      --yes) upkeep_yes=1 ;;
+    esac
+  done
+  upkeep_lists="$upkeep_dry_run"
+  case "$offered" in
+    *" --yes "*) [ "$upkeep_yes" = 1 ] || upkeep_lists=1 ;;
+  esac
+}
+
+# human <kilobytes>: a size the way df and du print it to a person.
+human() {
+  awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1f GB", k / 1048576; else printf "%.0f MB", k / 1024 }'
+}
+
+# check_disk <first> <later> <built> <next step>...: stops the gate before it starts where the disk
+# the repository builds on, measured at its root, lacks room for it. A build that runs the disk out
+# of space fails part-way, can leave a file it was writing cut short, and stops every other program
+# on the machine that writes. A first gate asks for <first> GB free; a later one, which rewrites
+# what it built in place, for <later> GB, and a gate is a later one where every directory <built>
+# names (space-separated, from the root) exists. MOUNTAYA_MIN_FREE_GB, when set, asks for that many
+# instead. Under CI the runner is sized for the gate, and the check passes saying so. Short of room
+# it stops, naming each <next step>, what frees some, and how to ask for less.
+check_disk() {
+  local first="$1" later="$2" built="$3" need directory free_gb
+  shift 3
+  if [ -n "${"$"}{CI:-}" ]; then
+    ok "CI: the runner is sized for the gate, so the free space is not checked"
+    return 0
+  fi
+  need="$later"
+  for directory in $built; do
+    [ -d "$upkeep_root/$directory" ] || need="$first"
+  done
+  [ -z "${"$"}{MOUNTAYA_MIN_FREE_GB:-}" ] || need="$MOUNTAYA_MIN_FREE_GB"
+  free_gb="$(df -Pk "$upkeep_root" | awk 'NR == 2 { printf "%d", $4 / 1048576 }')"
+  [ "$free_gb" -ge "$need" ] || die "The disk this repository builds on has ${"$"}{free_gb} GB free, and the gate asks for ${"$"}{need} GB." "$@" \
+    "MOUNTAYA_MIN_FREE_GB=<n> mise run ci # ask for less, knowing a full disk stops the build part-way"
+  ok "${"$"}{free_gb} GB free on the disk this repository builds on; the gate asks for ${"$"}{need} GB"
+}
+
+# upkeep_drop <path> <why>: one path counted, with its size, then deleted, or, where the script
+# lists alone, named as one that would be. remove and prune first decide whether it may go.
+upkeep_drop() {
+  local kb
+  kb="$(du -sk "$1" 2>/dev/null | awk '{ print $1 }' || true)"
+  upkeep_found=$((upkeep_found + 1))
+  upkeep_freed_kb=$((upkeep_freed_kb + ${"$"}{kb:-0}))
+  if [ "$upkeep_lists" = 1 ]; then
+    info "would delete $1 ($(human "${"$"}{kb:-0}")): $2"
+  else
+    rm -rf "$1"
+    info "deleted $1 ($(human "${"$"}{kb:-0}")): $2"
+  fi
+}
+
+# remove <path> <why>: the clean's delete, of one path of the repository named from its root, or,
+# under --dry-run, its listing, with its size and why. A path that is absolute, holds \`..\`, is the
+# root itself, or whose directory leads out of the repository through a link stops the script
+# before anything is deleted there; a link is deleted as a link, never what it leads to.
+remove() {
+  local target="$1" parent=""
+  [ -e "$target" ] || [ -L "$target" ] || return 0
+  case "$target" in
+    /* | . | ./ | */. | .. | ../* | */.. | */../*) ;;
+    *) parent="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P || true)" ;;
+  esac
+  case "${"$"}{parent:-/nowhere}/" in
+    "$upkeep_root"/*) ;;
+    *) die "Refusing to delete ${"$"}{target}: it is not inside ${"$"}{upkeep_root}, and this script deletes nothing else." \
+      "bash $(upkeep_script) --dry-run   # what it would delete" ;;
+  esac
+  upkeep_drop "$target" "$2"
+}
+
+# held_open <path>: whether a running process holds <path> open, or a file under it where it is a
+# directory, as lsof reports it. lsof's exit status is no answer: it fails for every file under a
+# directory it finds no process holding, so what it prints, the holders' process ids, is read.
+# Where lsof is missing the answer is no, and the script says once that it could not ask.
+upkeep_asked_lsof=0
+held_open() {
+  local holders
+  if ! has_cmd lsof; then
+    [ "$upkeep_asked_lsof" = 1 ] || warn "lsof is not on PATH, so whether a running process holds a path open cannot be asked: that check is skipped"
+    upkeep_asked_lsof=1
+    return 1
+  fi
+  if [ -d "$1" ] && [ ! -L "$1" ]; then
+    holders="$(lsof -t +D "$1" 2>/dev/null || true)"
+  else
+    holders="$(lsof -t -- "$1" 2>/dev/null || true)"
+  fi
+  [ -n "$holders" ]
+}
+
+# prune <path> <why>: the prune's delete, of one path outside the repository, a toolchain every
+# checkout on this machine may share, under --yes, or else its listing, with its size and why. A
+# path a running process holds open (held_open) is kept either way, and named.
+prune() {
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  if held_open "$1"; then
+    upkeep_kept_open=$((upkeep_kept_open + 1))
+    info "kept $1: a running process holds it open"
+    return 0
+  fi
+  upkeep_drop "$1" "$2"
+}
+
+# upkeep_tally <what stays> [<how to delete>]: the closing line. "Nothing to delete: <what stays>"
+# where nothing was found; else the room freed, or, where the script listed alone, the room that
+# would be, then <how to delete> where given. The paths kept because a process held them open are
+# counted after it.
+upkeep_tally() {
+  if [ "$upkeep_found" = 0 ]; then
+    ok "Nothing to delete: $1"
+  elif [ "$upkeep_lists" = 1 ]; then
+    ok "$(human "$upkeep_freed_kb") would be freed${"$"}{2:+: $2}"
+  else
+    ok "$(human "$upkeep_freed_kb") freed"
+  fi
+  [ "$upkeep_kept_open" = 0 ] || warn "$upkeep_kept_open path(s) kept because a running process holds them open: run this again once it stops."
+}
+
+# version_of_wrapper <gradle-wrapper.properties>: the Gradle version its distribution names.
+version_of_wrapper() {
+  sed -n 's|^distributionUrl=.*gradle-\([0-9][0-9.]*\)-[a-z]*\.zip.*|\1|p' "$1" | sed -n 1p
+}
+
+# mise_pin <tool>: the version the repository's mise.toml pins <tool> at, \`<tool> = "<version>"\`
+# on a line of its own; nothing where it pins none.
+mise_pin() {
+  sed -n 's/^'"$1"' = "\([^"]*\)".*/\1/p' "$upkeep_root/mise.toml" | sed -n 1p
+}
+
+# checkout_pins: the mise.toml of every checkout beside this one, this one's included
+# (../*/mise.toml), as one text.
+checkout_pins() {
+  cat "$upkeep_root"/../*/mise.toml 2>/dev/null || true
+}
+
+# named <text>: whether any ../*/mise.toml names <text> as written, read once. A substring test and
+# no pipe: under pipefail, \`printf | grep -q\` answers "not named" whenever grep finds the text and
+# exits while printf still writes, which the pins, larger than a pipe's buffer can be, make happen.
+named() {
+  [ -n "${"$"}{upkeep_pins+read}" ] || upkeep_pins="$(checkout_pins)"
+  [[ "$upkeep_pins" == *"$1"* ]]
+}
+
+# xcode_pinned <version>: on macOS, stops the script where the selected Xcode is not <version>, the
+# one mise.toml names: mise cannot install Xcode, so its pin is asserted instead, and a gate that
+# passed on another toolchain says nothing about this one. Off macOS no Apple target is built, and
+# Xcode is not asked for. $xcode_said is what the check's closing line says of it.
+xcode_pinned() {
+  local selected
+  if [ "$(uname -s)" != Darwin ]; then
+    xcode_said="; no Xcode off macOS"
+    return 0
+  fi
+  require_cmd xcodebuild "Xcode, installed by hand from the App Store or developer.apple.com"
+  selected="$(xcodebuild -version | sed -n 1p)"
+  [ "$selected" = "Xcode $1" ] || die "mise.toml names Xcode $1, and the selected one is ${"$"}{selected}." \
+    "Install Xcode $1, then select it: sudo xcode-select -s /Applications/Xcode.app"
+  xcode_said=", Xcode $1"
+}
+
+# prune_mise_installs <tool>...: mise's installs of each tool at a version no ../*/mise.toml pins,
+# as \`<tool> = "<version>"\` or as \`<tool>@<version>\`, the way a task names one, then, under --yes,
+# the links mise left pointing at nothing. The version this checkout runs on, as \`mise where\`
+# reports it, is kept whatever the pins read. A pin that moves leaves gigabytes behind: an Android
+# SDK holds its system images, emulator and NDK inside its version's directory. Nothing where mise
+# is not on PATH, which it says.
+prune_mise_installs() {
+  local tool current installs version_dir version link
+  if ! has_cmd mise; then
+    info "mise is not on PATH, so its installs are not looked at"
+    return 0
+  fi
+  for tool in "$@"; do
+    current="$(mise where "$tool" 2>/dev/null || true)"
+    [ -n "$current" ] || continue
+    installs="$(dirname "$current")"
+    for version_dir in "$installs"/*; do
+      if [ ! -d "$version_dir" ] || [ -L "$version_dir" ] || [ "$version_dir" = "$current" ]; then continue; fi
+      version="$(basename "$version_dir")"
+      if named "$tool = \"$version\"" || named "$tool@$version"; then continue; fi
+      prune "$version_dir" "no checkout's mise.toml pins $tool $version"
+    done
+    [ "$upkeep_lists" = 0 ] || continue
+    for link in "$installs"/*; do
+      if [ -L "$link" ] && [ ! -e "$link" ]; then rm -f "$link"; fi
+    done
+  done
+}
+
+# prune_android_sdk: in the Android SDK every checkout on this machine installs into (ANDROID_HOME,
+# which mise sets), each platform, build-tools release, NDK and system image no ../*/mise.toml names,
+# as a path (\`platforms/android-36\`) or as sdkmanager's package (\`platforms;android-36\`). The newest
+# NDK and the newest build-tools are kept: the Android Gradle plugin picks them for itself. Nothing
+# where ANDROID_HOME is not set, which it says.
+prune_android_sdk() {
+  local newest_ndk newest_tools entry name relative
+  if [ -z "${"$"}{ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME" ]; then
+    info "ANDROID_HOME is not set, so the Android SDK is not looked at: run this under mise"
+    return 0
+  fi
+  newest_ndk="$(ls "$ANDROID_HOME"/ndk 2>/dev/null | sort -V | tail -n 1 || true)"
+  newest_tools="$(ls "$ANDROID_HOME"/build-tools 2>/dev/null | sort -V | tail -n 1 || true)"
+  for entry in "$ANDROID_HOME"/platforms/* "$ANDROID_HOME"/build-tools/* "$ANDROID_HOME"/ndk/* "$ANDROID_HOME"/system-images/*/*/*; do
+    [ -d "$entry" ] || continue
+    relative="${"$"}{entry#"$ANDROID_HOME"/}"
+    name="$(basename "$entry")"
+    case "$relative" in
+      build-tools/*) [ "$name" != "$newest_tools" ] || continue ;;
+      ndk/*) [ "$name" != "$newest_ndk" ] || continue ;;
+    esac
+    named "$relative" || named "$(printf '%s' "$relative" | tr / ';')" || prune "$entry" "no checkout's mise.toml names $relative"
+  done
+}
+
+# prune_avds <prefix>: each emulator device named <prefix>* that no ../*/mise.toml creates, as an
+# android:emulator task's avdmanager line names it (\`--name <device>\`), with its .ini.
+prune_avds() {
+  local home device name
+  home="${"$"}{ANDROID_AVD_HOME:-${"$"}{ANDROID_USER_HOME:-$HOME/.android}/avd}"
+  for device in "$home/$1"*.avd; do
+    [ -d "$device" ] || continue
+    name="$(basename "$device" .avd)"
+    ! named "--name $name" || continue
+    prune "$device" "no checkout's mise.toml creates the emulator device $name"
+    prune "$home/$name.ini" "no checkout's mise.toml creates the emulator device $name"
+  done
+}
+`
+    .split("\n")
+    // A backquote is escaped in the template; a comment needs no escape, a double-quoted message does.
+    .map((line) => (/^\s*#/.test(line) ? line.replaceAll("\\`", "`") : line))
+    .join("\n");
 }
 
 function installHook(hooks, manifest) {
@@ -3349,6 +4381,8 @@ function githooks(repo, manifest) {
   files[".depot/workflows/ci.yml"] = tasks.ci && manifest.runner !== "none" ? ciWorkflow(repo, manifest, tasks) : null;
   // The read-only GitHub mirror, in a repository the baseline mirrors and in no other.
   files[".depot/workflows/mirror.yml"] = mirrored(repo) ? mirrorWorkflow(repo, manifest) : null;
+  files[".agents/mirror"] = mirrored(repo) ? mirrorScript(repo, manifest) : null;
+  checkWorkflowMise(repo);
   // Every repository has one: impact and gate read the workspace from any of them.
   files[".agents/siblings"] = siblingsScript(repo, manifest);
   // A sibling on Entire reaches CI only as the bundle its own CI publishes.
@@ -3588,6 +4622,30 @@ function checkSetupKeys(repo, manifest) {
       throw new Error("manifest mirror.tags must be a non-empty list of release tag patterns, each a git refspec glob with one `*`, which matches `/` too, such as v* or @mountaya/*");
     }
   }
+  // The scripts layout (workspace/STANDARD.md): the directories it covers beside scripts/, the folders
+  // this repository adds to its vocabulary, and the files rendered from ai's workspace/shared/.
+  const inside = (value) => typeof value === "string" && value !== "" && !path.isAbsolute(value) && !value.split("/").some((part) => ["", ".", ".."].includes(part));
+  list("scriptDirs", inside, "directories inside the repository, each named from its root without a trailing slash");
+  list("scriptFolders", (name) => typeof name === "string" && /^[a-z][a-z0-9-]*$/.test(name), "folder names in lowercase");
+  // scripts/lib/upkeep.sh: the disk check, the clean and the prune a repository's upkeep scripts share.
+  if (manifest.upkeep !== undefined && typeof manifest.upkeep !== "boolean") throw new Error("manifest upkeep must be true or false: whether scripts/lib/upkeep.sh is rendered");
+  if (manifest.shared !== undefined) {
+    if (!Array.isArray(manifest.shared)) throw new Error('manifest shared must be a list of files, each { "from": "<path under ai/workspace/shared>", "to": "<path in the repository>" }');
+    const targets = new Set();
+    manifest.shared.forEach((entry, index) => {
+      const at = `manifest shared[${index}]`;
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`${at} must be a file: an object with from and to`);
+      const unknown = Object.keys(entry).find((key) => !["from", "to"].includes(key));
+      if (unknown !== undefined) throw new Error(`${at} has an unknown key "${unknown}": a shared file takes from and to`);
+      if (!(inside(entry.from) && /\.(sh|py|[cm]?js|[cm]?ts)$/.test(entry.from))) {
+        throw new Error(`${at} from must be the path of a script under ai/workspace/shared, as in "lint/plugin.mjs"`);
+      }
+      if (!fs.statSync(path.join(SHARED, entry.from), { throwIfNoEntry: false })?.isFile()) throw new Error(`manifest shared names ${entry.from}, which ai/workspace/shared does not hold`);
+      if (!inside(entry.to)) throw new Error(`${at} to must be a path inside the repository, named from its root`);
+      if (targets.has(entry.to)) throw new Error(`manifest shared renders ${entry.to} twice`);
+      targets.add(entry.to);
+    });
+  }
   for (const key of ["devSiblings", "deployEnv", "deployEnvFile", "deployEnvForbiddenPrefixes", "deployTools"]) {
     if (manifest[key] !== undefined) throw new Error(`manifest ${key} is gone: CI builds from the commits siblings.lock pins, and holds what a deploy needs as Depot secrets and variables`);
   }
@@ -3627,7 +4685,7 @@ function checkToolchain(repo, manifest) {
   const pins = baseline.toolchain;
   const minVersion = /^min_version\s*=\s*"([^"]+)"/m.exec(mise)?.[1];
   if (minVersion !== pins.mise) problem(repo, `mise.toml sets min_version ${minVersion ? `"${minVersion}"` : "nowhere"}: every repository sets "${pins.mise}" (ai/workspace/baseline.json \`toolchain\`)`);
-  for (const tool of ["node", "npm", "depot", "oras"]) {
+  for (const tool of ["node", "npm", "depot", "oras", "jq"]) {
     const pinned = new RegExp(`^${tool}\\s*=\\s*"([^"]+)"`, "m").exec(mise)?.[1];
     if (pinned && pinned !== pins[tool]) problem(repo, `mise.toml pins ${tool} ${pinned}: every repository pins ${pins[tool]} (ai/workspace/baseline.json \`toolchain\`)`);
   }
@@ -3636,6 +4694,11 @@ function checkToolchain(repo, manifest) {
   // A repository with a CI workflow pins the CLI that reads its runs and runs its gate on local changes.
   if (exists(path.join(repo, ".depot/workflows/ci.yml")) && !/^depot\s*=/m.test(mise)) {
     problem(repo, `mise.toml pins no depot, and .depot/workflows/ci.yml runs this repository's gate: pin depot = "${pins.depot}"`);
+  }
+  // depot answers in JSON, and the release and siblings scripts read it with jq: a run's status is
+  // the status of the workflow it names, nested where no line-based parser reads it safely.
+  if (exists(path.join(repo, ".depot/workflows/ci.yml")) && !/^jq\s*=/m.test(mise)) {
+    problem(repo, `mise.toml pins no jq, and the scripts reading this repository's CI runs read depot's answers with it: pin jq = "${pins.jq}"`);
   }
   // A repository whose CI publishes or fetches sibling bundles pins the client that moves them.
   const movesBundles = publishesBundles(repo) || siblingsOnEntire(manifest).length > 0;
@@ -3719,7 +4782,8 @@ function checkForge(repo) {
           // Without the full stop of a sentence that ends on it.
           const address = match.replace(/\.$/, "");
           const at = `${path.normalize(relative)}:${index + 1}`;
-          // A mirror is installed from GitHub by its web address; only mirror.yml pushes to it.
+          // A mirror is installed from GitHub by its web address; mirror.yml pushes to it, or a person
+          // running .agents/mirror where it cannot.
           if (baseline.forge.github.includes(name) || (baseline.forge.mirrors.includes(name) && address.startsWith("https://"))) {
             if (organisation === GITHUB_FORMER_ORG) {
               problem(repo, `${at} names ${address}, under the GitHub organisation's former name, which GitHub redirects only until another account takes it: name ${address.replace(`${GITHUB_FORMER_ORG}/`, `${GITHUB_ORG}/`)}`);
@@ -3875,15 +4939,308 @@ function checkPublic(repo) {
   }
 }
 
-// One copy of the shared helpers in every repository with shell scripts in scripts/.
-function commonScripts(repo) {
+// Whether a directory holds a shell script, at any depth.
+function holdsShell(dir) {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .some((entry) => (entry.isDirectory() ? !entry.name.startsWith(".") && entry.name !== "node_modules" && holdsShell(path.join(dir, entry.name)) : entry.name.endsWith(".sh")));
+}
+
+// One copy of the shared helpers in every repository with shell scripts under scripts/, at its top or
+// in a folder of it. scripts/lib/ holds the helpers themselves, so a file there does not count.
+function commonScripts(repo, manifest) {
   const dir = path.join(repo, "scripts");
-  const has = exists(dir) && fs.readdirSync(dir).some((name) => name.endsWith(".sh"));
+  const has =
+    exists(dir) &&
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .some((entry) => (entry.isDirectory() ? entry.name !== "lib" && !entry.name.startsWith(".") && entry.name !== "node_modules" && holdsShell(path.join(dir, entry.name)) : entry.name.endsWith(".sh")));
   if (has) emit(repo, "scripts/lib/common.sh", commonShell());
   // What the release scripts of a public repository share, beside the helpers every script does.
   const release = "scripts/lib/release.sh";
   if (has && mirrored(repo)) emit(repo, release, releaseShell(repo).join("\n"));
   else if (exists(path.join(repo, release)) && isGenerated(fs.readFileSync(path.join(repo, release), "utf8"))) remove(repo, release);
+  // What the upkeep scripts of a repository that opts in share (the manifest's `upkeep`).
+  const upkeep = "scripts/lib/upkeep.sh";
+  if (has && manifest.upkeep === true) emit(repo, upkeep, upkeepShell());
+  else if (exists(path.join(repo, upkeep)) && isGenerated(fs.readFileSync(path.join(repo, upkeep), "utf8"))) remove(repo, upkeep);
+}
+
+// --- Scripts: one layout, one catalog, and the files every repository shares ------------------------
+
+// The layout (workspace/STANDARD.md, baseline `scripts`) covers a repository's scripts/ and each
+// directory its manifest's `scriptDirs` names. In each one a script says what it is for on its first
+// comment line, a test sits beside the script it tests as `<subject>.test.<ext>`, and a directory of
+// more than `folderSized` scripts puts every one of them in a folder of the vocabulary. The catalog,
+// README.md, is rendered from those lines and from the mise tasks that run each script.
+
+// A script, where the layout looks: a declaration file (`.d.ts`, `.d.mts`) is not one.
+const SCRIPT_FILE = /\.(sh|mjs|cjs|js|py|ts)$/;
+const isScriptFile = (file) => SCRIPT_FILE.test(file) && !/\.d\.[cm]?ts$/.test(file);
+const isTestFile = (file) => /\.test\.\w+$/.test(path.posix.basename(file));
+// "Generated by mountaya/ai (scripts/apply.mjs)": the head of every marker this generator writes.
+const GENERATED_BY = GENERATED.slice(0, GENERATED.indexOf(")") + 1);
+// The catalog's first line, which tells a rendered catalog from a README written by hand. A
+// standalone repository's names no generator.
+const CATALOG_SOURCES = "from each script's first comment line and mise.toml's tasks. Edit those instead.";
+const catalogMark = (repo) => (isStandalone(repo) ? `<!-- Generated ${CATALOG_SOURCES} -->` : `<!-- ${GENERATED_BY} ${CATALOG_SOURCES} -->`);
+const isCatalog = (text) => /^<!-- Generated (?:by \S+ \(scripts\/apply\.mjs\) )?from each script's first comment line/.test(text);
+
+// What a file may open with before its purpose line: a linter's or a type checker's directive, the
+// mode line, the strict pragma, the line a usage block opens with (lib/common.sh's answer_help), and
+// a generator's marker.
+const LEADING_DIRECTIVE = /^(?:#\s*(?:shellcheck\b|-\*-|USAGE-START)|\/\/\s*(?:@ts-|eslint|oxlint|prettier-)|\/\*\s*(?:eslint|oxlint|global)\b|["']use strict["'];?$)/;
+const GENERATED_COMMENT = /^(?:#|\/\/)\s*Generated\b/;
+
+// The first sentence of a paragraph: up to the first full stop, question or exclamation mark that ends
+// a word outside backquotes and is no abbreviation, or the whole paragraph where none does.
+function firstSentence(paragraph) {
+  let quoted = false;
+  for (let index = 0; index < paragraph.length; index++) {
+    const char = paragraph[index];
+    if (char === "`") quoted = !quoted;
+    else if (!quoted && ".!?".includes(char) && (index + 1 === paragraph.length || /\s/.test(paragraph[index + 1]))) {
+      if (char === "." && /\b(?:e\.g|i\.e|etc|vs)$/.test(paragraph.slice(0, index))) continue;
+      return paragraph.slice(0, index + 1);
+    }
+  }
+  return paragraph;
+}
+
+// A script's purpose line: the first sentence of its first comment, where only the shebang, blank
+// lines, directives, a generator's marker, `set` and the imports come before it. That comment is a
+// `#` or `//` run of lines, a `/* … */` block or a Python docstring. Null where code comes first.
+function purposeLine(text) {
+  const lines = text.split("\n");
+  let index = lines[0]?.startsWith("#!") ? 1 : 0;
+  while (index < lines.length) {
+    const line = lines[index].trim();
+    if (line === "" || LEADING_DIRECTIVE.test(line) || GENERATED_COMMENT.test(line) || /^set\s+[-+]/.test(line)) {
+      index++;
+    } else if (/^import\b/.test(line) && !/^import\s*\(/.test(line)) {
+      // An ES import, on its line or spread over several until its `from`.
+      while (index < lines.length && !/(?:^import\s+["'][^"']+["']|\bfrom\s+["'][^"']+["']);?\s*$/.test(lines[index].trim())) index++;
+      index++;
+    } else if (/^from\s+\S+\s+import\b/.test(line) || /^import\s+[\w.]+(?:\s+as\s+\w+)?$/.test(line)) {
+      // A Python import, a parenthesised one until it closes.
+      if (line.endsWith("(")) while (index < lines.length && !lines[index].includes(")")) index++;
+      index++;
+    } else {
+      break;
+    }
+  }
+  if (index >= lines.length) return null;
+  const head = lines[index].trim();
+  let body = [];
+  if (/^(?:#|\/\/)/.test(head)) {
+    const mark = head.startsWith("#") ? "#" : "//";
+    for (; index < lines.length && lines[index].trim().startsWith(mark); index++) body.push(lines[index].trim().slice(mark.length).trim());
+  } else if (head.startsWith("/*")) {
+    for (; index < lines.length; index++) {
+      const raw = lines[index].trim();
+      body.push(raw.replace(/^\/\*\*?/, "").replace(/\*\/$/, "").replace(/^\*(?!\/)/, "").trim());
+      if (raw.endsWith("*/")) break;
+    }
+  } else if (/^[rRuU]?("""|''')/.test(head)) {
+    const quote = /("""|''')/.exec(head)[1];
+    const first = head.slice(head.indexOf(quote) + 3);
+    if (first.includes(quote)) {
+      body = [first.slice(0, first.indexOf(quote))];
+    } else {
+      body.push(first);
+      for (index++; index < lines.length; index++) {
+        const raw = lines[index];
+        if (raw.includes(quote)) {
+          body.push(raw.slice(0, raw.indexOf(quote)).trim());
+          break;
+        }
+        body.push(raw.trim());
+      }
+    }
+  } else {
+    return null;
+  }
+  while (body.length > 0 && body[0] === "") body.shift();
+  const end = body.indexOf("");
+  const paragraph = (end < 0 ? body : body.slice(0, end)).join(" ").replace(/\s+/g, " ").trim();
+  return paragraph === "" ? null : firstSentence(paragraph);
+}
+
+// A purpose as the catalog shows it, kept to 160 characters: a longer one is cut at its first colon
+// (the headline before the details) where that comes in time, else at a word.
+function shortPurpose(purpose) {
+  if (purpose.length <= 160) return purpose;
+  let quoted = false;
+  for (let index = 0; index < 160; index++) {
+    if (purpose[index] === "`") quoted = !quoted;
+    else if (!quoted && index >= 20 && purpose[index] === ":" && purpose[index + 1] === " ") return `${purpose.slice(0, index)}.`;
+  }
+  let head = purpose.slice(0, purpose.lastIndexOf(" ", 157));
+  if ((head.match(/`/g) ?? []).length % 2 === 1) head = head.slice(0, head.lastIndexOf("`")).trimEnd();
+  return `${head.replace(/[,;:]$/, "")}…`;
+}
+
+// The tasks of a repository's mise.toml, each with what it runs (`run`, `file`) and where (`dir`),
+// leaving out its description and comments: a task names a script there when it runs it.
+function taskRuns(repo) {
+  const file = path.join(repo, "mise.toml");
+  if (!exists(file)) return [];
+  const tasks = [];
+  let task = null;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    const header = /^\[tasks\.(?:"([^"]+)"|([\w:-]+))\]\s*$/.exec(line);
+    if (header) {
+      task = { name: header[1] ?? header[2], dir: null, lines: [] };
+      tasks.push(task);
+      continue;
+    }
+    if (/^\[/.test(line)) task = null;
+    if (!task || /^\s*#/.test(line) || /^\s*description\s*=/.test(line)) continue;
+    const dir = /^\s*dir\s*=\s*["']([^"']*)["']/.exec(line);
+    if (dir) task.dir = dir[1].replace(/^\{\{\s*config_root\s*\}\}\/?/, "").replace(/\/+$/, "");
+    task.lines.push(line);
+  }
+  return tasks.map(({ name, dir, lines }) => ({ name, dir, text: lines.join("\n").replace(/\{\{\s*config_root\s*\}\}\//g, "") }));
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Whether a task runs a script, named from the repository's root or from the task's `dir`.
+function runsScript(task, relative) {
+  const names = [relative, ...(task.dir && relative.startsWith(`${task.dir}/`) ? [relative.slice(task.dir.length + 1)] : [])];
+  return names.some((name) => new RegExp(`(?<![\\w./-])(?:\\./)?${escapeRegExp(name)}(?![\\w/.-])`).test(task.text));
+}
+
+// The directories the layout covers: scripts/, and those the manifest's `scriptDirs` names.
+const isDirectory = (file) => fs.statSync(file, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const scriptDirs = (repo, manifest) => uniq(["scripts", ...(manifest.scriptDirs ?? [])]).filter((dir) => isDirectory(path.join(repo, dir)));
+const scriptVocabulary = (manifest) => [...Object.keys(baseline.scripts.folders), ...(manifest.scriptFolders ?? [])];
+
+function checkLayout(repo, manifest, dir, inside, scripts, purposes) {
+  const vocabulary = scriptVocabulary(manifest);
+  const counted = scripts.filter((file) => !file.startsWith("lib/") && !isTestFile(file));
+  const folderSized = counted.length > baseline.scripts.folderSized;
+  const outside = new Set();
+  for (const file of scripts) {
+    const parts = file.split("/");
+    if (parts.length === 1 && folderSized) {
+      problem(repo, `${dir}/${file} sits at the top of ${dir}/, which holds ${counted.length} scripts, lib/ and the tests aside: put it in the folder for what it does (${vocabulary.join(", ")})`);
+    }
+    if (parts.length > 1 && !vocabulary.includes(parts[0])) outside.add(parts[0]);
+    if (parts.at(-1).startsWith("test-") && !isTestFile(file)) {
+      problem(repo, `${dir}/${file} is named test-*: a test is <subject>.test.<ext>, beside the script it tests, and a tool that runs tests is run-*`);
+    }
+    if (purposes.get(file) === null) problem(repo, `${dir}/${file} has no purpose line: its first comment, after the shebang and the imports, says what it is for`);
+  }
+  for (const folder of [...outside].sort()) {
+    problem(repo, `${dir}/${folder}/ is not a folder of the scripts layout: put its scripts in one that is (${vocabulary.join(", ")}), or name it in the manifest's scriptFolders`);
+  }
+  // A folder the checks on scripts skip (SCRIPT_SKIP) would take its scripts out of them unseen.
+  const skipped = new Map();
+  for (const file of inside) {
+    const parts = file.split("/").slice(0, -1);
+    parts.forEach((name, index) => {
+      if (name !== "lib" && SCRIPT_SKIP.test(`${name}/`)) skipped.set(parts.slice(0, index + 1).join("/"), name);
+    });
+  }
+  for (const [folder, name] of [...skipped].sort()) problem(repo, `${dir}/${folder}/ is named ${name}, and the checks on scripts skip a folder of that name: rename it`);
+}
+
+// How wide a text stands in a monospace font, as Prettier and Oxfmt measure it: a wide East Asian
+// character or an emoji takes two columns, a combining mark none.
+const WIDE = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1F64F}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
+const displayWidth = (text) => [...text].reduce((width, char) => width + (/[\p{Mn}\p{Me}\u200D\uFE0F]/u.test(char) ? 0 : WIDE.test(char) ? 2 : 1), 0);
+
+// A Markdown table laid out as Prettier and Oxfmt lay one out: each column as wide as its widest
+// cell, and at least three, so a repository whose formatter reads the file finds nothing to change.
+function markdownTable(header, rows) {
+  const widths = header.map((_, column) => Math.max(3, ...[header, ...rows].map((row) => displayWidth(row[column]))));
+  const line = (cells) => `| ${cells.map((text, column) => `${text}${" ".repeat(widths[column] - displayWidth(text))}`).join(" | ")} |`;
+  return [line(header), line(widths.map((width) => "-".repeat(width))), ...rows.map(line)];
+}
+
+function scriptCatalog(repo, manifest, dir, scripts, purposes, tasks) {
+  const folders = baseline.scripts.folders;
+  // A test is listed with the script it tests: the one of its name, beside it.
+  const subjectOf = (test) => {
+    const name = path.posix.basename(test).replace(/\.test\.\w+$/, "");
+    return scripts.find((file) => !isTestFile(file) && path.posix.dirname(file) === path.posix.dirname(test) && path.posix.basename(file).replace(/\.\w+$/, "") === name) ?? null;
+  };
+  const tested = new Map();
+  const rows = [];
+  for (const file of scripts) {
+    const subject = isTestFile(file) ? subjectOf(file) : null;
+    if (subject) tested.set(subject, [...(tested.get(subject) ?? []), file]);
+    else rows.push(file);
+  }
+  const folderOf = (file) => (file.includes("/") ? file.split("/")[0] : "");
+  const order = scriptVocabulary(manifest);
+  const rank = (folder) => (folder === "" ? -1 : order.includes(folder) ? order.indexOf(folder) : order.length);
+  const groups = uniq(rows.map(folderOf)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const cell = (text) => text.replaceAll("|", "\\|");
+  const lines = [
+    catalogMark(repo),
+    "",
+    "# Scripts",
+    "",
+    `What each script in \`${dir}/\` is for, read from its first comment line, and the mise tasks that run it. A test sits beside the script it tests, named \`<subject>.test.<ext>\`, and is listed with it.`,
+  ];
+  const named = groups.filter(Boolean);
+  if (named.length > 0) {
+    const holds = (folder) => folders[folder] ?? (manifest.scriptFolders?.includes(folder) ? "This repository's own, which its manifest's `scriptFolders` adds" : "Not a folder of the layout");
+    lines.push("", "## Folders", "", ...markdownTable(["Folder", "What it holds"], named.map((folder) => [`\`${folder}/\``, holds(folder)])));
+  }
+  for (const group of groups) {
+    const table = rows
+      .filter((row) => folderOf(row) === group)
+      .map((file) => [
+        `\`${group ? file.slice(group.length + 1) : file}\``,
+        cell(shortPurpose(purposes.get(file) ?? "")),
+        (tested.get(file) ?? []).map((test) => `\`${path.posix.basename(test)}\``).join(", "),
+        tasks
+          .filter((task) => runsScript(task, `${dir}/${file}`))
+          .map((task) => `\`${task.name}\``)
+          .join(", "),
+      ]);
+    lines.push("", group ? `## \`${group}/\`` : "## Top level", "", ...markdownTable(["Script", "Purpose", "Tested by", "mise task"], table));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+// Checks the layout of every directory it covers, and renders each one's catalog.
+function scriptsLayout(repo, manifest) {
+  for (const dir of (manifest.scriptDirs ?? []).filter((name) => !isDirectory(path.join(repo, name)))) {
+    problem(repo, `.agents/manifest.json scriptDirs names ${dir}, which is not a directory here: drop it, or name where its scripts went`);
+  }
+  const files = trackedFiles(repo).map((file) => file.split(path.sep).join("/"));
+  const tasks = taskRuns(repo);
+  for (const dir of scriptDirs(repo, manifest)) {
+    const inside = files.filter((file) => file.startsWith(`${dir}/`) && exists(path.join(repo, file))).map((file) => file.slice(dir.length + 1));
+    const scripts = inside.filter(isScriptFile).sort();
+    const purposes = new Map(scripts.map((file) => [file, purposeLine(fs.readFileSync(path.join(repo, dir, file), "utf8"))]));
+    checkLayout(repo, manifest, dir, inside, scripts, purposes);
+    const readme = `${dir}/README.md`;
+    const current = exists(path.join(repo, readme)) ? fs.readFileSync(path.join(repo, readme), "utf8") : null;
+    if (current !== null && !isCatalog(current)) {
+      problem(repo, `${readme} is written by hand, where apply.mjs renders the catalog of ${dir}/: move what it says into the scripts' purpose lines, then remove it`);
+    } else if (scripts.length > 0) {
+      emit(repo, readme, scriptCatalog(repo, manifest, dir, scripts, purposes, tasks));
+    } else if (current !== null) {
+      remove(repo, readme);
+    }
+  }
+}
+
+// The files every repository that names them shares, each rendered from its one source under ai's
+// workspace/shared/ (the manifest's `shared`), its first comment line, after any shebang, the marker
+// that says where that source is.
+const SHARED = path.join(AI, "workspace/shared");
+function sharedFiles(repo, manifest) {
+  for (const { from, to } of manifest.shared ?? []) {
+    const text = fs.readFileSync(path.join(SHARED, from), "utf8");
+    const shebang = /^#![^\n]*\n/.exec(text)?.[0] ?? "";
+    const marker = `${/\.(sh|py)$/.test(from) ? "#" : "//"} ${GENERATED_BY} from workspace/shared/${from}. Edit it there.`;
+    emit(repo, to, `${shebang}${marker}\n${text.slice(shebang.length)}`);
+  }
 }
 
 // --- Run ---------------------------------------------------------------------------------
@@ -3918,6 +5275,7 @@ function apply(repo) {
     checkToolchain(repo, manifest);
     checkStandalone(repo);
     checkScripts(repo, manifest, { standalone: true });
+    scriptsLayout(repo, manifest);
     checkPublic(repo);
     entire(repo, manifest);
     return;
@@ -3944,7 +5302,9 @@ function apply(repo) {
   checkSetupKeys(repo, manifest);
   githooks(repo, manifest);
   setupFile(repo);
-  commonScripts(repo);
+  // Before the helpers, which a shared shell script needs beside it too.
+  sharedFiles(repo, manifest);
+  commonScripts(repo, manifest);
   linkedSkills(repo, manifest);
   links(repo);
   checkRulesAndSkills(repo);
@@ -3959,6 +5319,7 @@ function apply(repo) {
   checkToolchain(repo, manifest);
   checkForge(repo);
   checkScripts(repo, manifest);
+  scriptsLayout(repo, manifest);
   checkTasks(repo);
   checkPublic(repo);
   entire(repo, manifest);

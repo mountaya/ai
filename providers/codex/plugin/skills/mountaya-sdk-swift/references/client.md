@@ -1,6 +1,6 @@
 # MountayaClient and MountayaAdmin
 
-Read this before building a client, handling an error, or writing through the Map Studio API. `MountayaAdmin` is the client's admin unit: `import MountayaAdmin` declares `client.admin` on the core's `Mountaya`, the operations that run an organization and mint a session token, with `constructWebhookEvent` and the `WebhookEvent` it answers, and its own types are `AdminSchema`'s. A server or an admin tool links it; an app that shows a map, reads data or navigates does not. The organization lookup is the core's, not the admin unit's: `client.studio.organizations.postOrganizationLookup(body:)` resolves a publishable key, sent in the body with no credential, to its `RestSchema.Organization`, which a map reads for its watermark alone, by its `white_label`. Type names, defaults and options are a snapshot of version `0.1.0` taken 2026-11. Every snippet here is one of the package README's, or holds to it, and the package's gate compiles each: verify there, at https://github.com/mountaya/sdk-swift.
+Read this before building a client, handling an error, or writing through the Map Studio API. `MountayaAdmin` is the client's admin unit: `import MountayaAdmin` declares `client.admin` on the core's `Mountaya`, the operations that run an organization and mint a session token, with `constructWebhookEvent` and the `WebhookEvent` it answers, and its own types are `AdminSchema`'s. A server or an admin tool links it; an app that shows a map, reads data or navigates does not. The organization lookup is the core's, not the admin unit's: `client.studio.organizations.postOrganizationLookup(body:)` resolves a publishable key, sent in the body with no credential, to its `RestSchema.Organization`, which a map reads for its watermark alone, by its `white_label`. Type names, defaults and options are a snapshot of version `0.2.0` taken 2026-12. Every snippet here is one of the package README's, or holds to it, and the package's gate compiles each: verify there, at https://github.com/mountaya/sdk-swift.
 
 ## Contents
 
@@ -12,9 +12,10 @@ Read this before building a client, handling an error, or writing through the Ma
 6. [Errors](#errors)
 7. [Retries](#retries)
 8. [Writes](#writes)
-9. [Webhooks on a server](#webhooks-on-a-server)
-10. [Client options and tests](#client-options-and-tests)
-11. [Traps to avoid](#traps-to-avoid)
+9. [Running an organization](#running-an-organization)
+10. [Webhooks on a server](#webhooks-on-a-server)
+11. [Client options and tests](#client-options-and-tests)
+12. [Traps to avoid](#traps-to-avoid)
 
 ## Credentials
 
@@ -119,7 +120,7 @@ print(places.places?.first?.name ?? "")
 ```
 
 - Every listing that pages has its walk beside its method, `walk` before the operation's name (`walkGetItineraries`), which takes the method's own path and query and reads the listing a page at a time, each page asked for as the rows before it are read, until a page names no next cursor. It sends the query's filters and sort on every page and replaces its `limit` and `cursor`, asking for the operation's own page size, 50, unless you name another `pageSize:`; `maxPages:` caps the requests, and a page size outside 1 to 100 is refused where the walk is built. `PageWalk` walks any paged call you hand it, and `client.walk(_:path:query:headers:pageSize:maxPages:options:)` walks a listing this build prints no method for, by its `OperationDeclaration`, as an `AsyncThrowingStream` of the rows you name.
-- A stream method awaits nothing and throws only what it refuses before any request: it answers its `EventStream` at once, called with `try` alone, and the stream opens as its first record is asked for. It reopens, waits and resumes from its last record on the contract's schedule, and ends when the iterating task is cancelled. An agent run's stream ends on `done`. A stream that delivers nothing for 45 seconds is a `.connection` error.
+- A stream method awaits nothing and throws only what it refuses before any request: it answers its `EventStream` at once, called with `try` alone, and the stream opens as its first record is asked for. It reopens, waits and resumes from its last record on the contract's schedule, and ends when the iterating task is cancelled. An agent run's stream ends on `done`. Its `AgentMessageDeltaEvent`s are a live preview: a turn the server retries may stream only part of its text, or none, so show the `AgentMessageEvent` that follows them, which carries the text whole, in their place. A stream that delivers nothing for 45 seconds is a `.connection` error.
 - An itinerary's or a zone's editor stream, `getItineraryEvents` or `getZoneEvents`, is read as the member its session token names. A token given as a string or a function does not tell the client whom it names: under one, call `reading(asUser:)` on the stream, or that member's own arrival is read as the stream moving on.
 - The Data API is GraphQL, and no query is written by hand: each method sends a generated document selecting every field. `select:` asks for less, as a `FieldSelection` written like JSON, `true` selecting a field whole. The result's type does not narrow, since Swift has no mapped types: it is returned whole, and a field not selected is `nil`. A field outside the operation's tree, an object selected with `true` and a selection naming nothing are refused with `MountayaError.selection` before the request is built.
 - Data API calls use persisted queries: the first call with a given document costs two requests against the rate limit, and every call after it one small one.
@@ -278,6 +279,17 @@ print(renamed.status, renamed.data.name, renamed.etag ?? "")
 - A `.conflict` naming a `holder` is someone else's lock: do not repeat it blindly.
 - Never call `deleteItinerary` or one of its siblings on inference. Name the resource back to the user first.
 
+## Running an organization
+
+`client.admin`'s organization, billing and usage operations are a server's or an admin tool's, and a write among them is made only when the user asks, as [Writes](#writes) says. What their types hold that code must know, beyond what https://docs.mountaya.com/en/sdks/swift/admin/ shows:
+
+- `postOrganization(body:)` takes an `AdminSchema.OrganizationCreateParams(name:terms_accepted:)`, and `terms_accepted` must be `true`: it states that the user the session token names accepts Mountaya's Terms of Service on the new organization's behalf and confirms that it acts for business purposes, and Mountaya keeps a dated record of it. Send it only once that user has accepted in your own interface. `false` is `.api` with `kind == .badRequest`, and nothing is created.
+- `AdminSchema.OrganizationSubscription` carries `ended_at` and `end_reason`, an `AdminSchema.SubscriptionEndReason` (`.requested`, `.paymentFailed` or `.paymentDisputed`), both nil while the subscription runs. One whose payments still fail after every retry ends `.paymentFailed`, before its `current_period_end_at`, with a final invoice for the requests made since the last one.
+- `AdminSchema.SubscriptionDiscount.covers_through` is the last day of usage, in UTC, a repeating discount covers, and its `ends_at` the start of the day after it. `AdminSchema.PromotionCodePreview` carries `duration_in_months` and `covers_through`, what a code would cover were the subscription opened now, so an app can say so before the card is added.
+- Each `AdminSchema.UsageDataPoint` and `AdminSchema.UsageTilePoint` names the SDK behind its figure, `client_name`, an `AdminSchema.UsageClientName` (`.sdkTypescript`, `.sdkSwift`, `.sdkKotlin`, `.sdkDart` or `.unknown`), and that SDK's `client_version`, as its requests named them in `X-Mountaya-Client`. Neither changes what counts.
+- Every billing period is the calendar month in UTC, so a spent monthly allowance renews on the 1st. What the usage report holds and how the organization is billed are the `mountaya-auth` skill's.
+- Code that builds these types itself, a test's fixture for one, names every field their initializers require: `terms_accepted`, `ended_at` and `end_reason`, `covers_through`, and `client_name` beside `client_version`.
+
 ## Webhooks on a server
 
 `constructWebhookEvent(rawBody:signatureHeader:secret:tolerance:now:)`, which `import MountayaAdmin` brings, verifies a delivery's `Mountaya-Signature` and answers a `WebhookEvent`, a case per event type. It exists on macOS and Linux only, as `.secret(key:)` does, and takes the body exactly as it arrived, as `Data` or as a `String` read by its UTF-8 bytes. `webhookSecret` stands for the endpoint's signing secret, read from your server's configuration:
@@ -368,5 +380,7 @@ print(activities.data.count)
 - Retrying a `412`, or sending a write again after a `409` coded `IDEMPOTENCY_ANSWER_UNAVAILABLE`. The first says the resource changed since you read it, and the second that the write landed: read the resource again.
 - Handing one `idempotencyKey:` to two different writes. The second is a `400`; the client draws a fresh key for every call you do not hand one.
 - Expecting `timeout` to bound the whole retry sequence. It bounds each attempt.
+- Writing `terms_accepted: true` into code that creates an organization before its user has accepted the Terms of Service. It records that user's dated acceptance on the organization's behalf: ask for it first.
+- Rendering an agent run's deltas as the turn's final text. A retried turn may stream only part of it: the `AgentMessageEvent` carries it whole.
 - Verifying a webhook body that was decoded and encoded again. Those are other bytes, and they never verify.
 - Expecting answers in the device's language from a client built with no `language:`.

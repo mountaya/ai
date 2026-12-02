@@ -174,7 +174,7 @@ function walk(dir, match, found = []) {
 // rather than being skipped wherever it is installed: a folded description whose first line is
 // indented deeper than the next ends there, and the line after it is no field. It is the one
 // dependency of this repository, which `npm ci` installs and `sh .agents/setup` runs. Another
-// repository runs this file too (platform's `make check`), from a checkout of this one that its CI
+// repository runs this file too (platform's gate), from a checkout of this one that its CI
 // made and installed nothing in, so the command to run is named from where it was run.
 let yaml;
 try {

@@ -138,17 +138,21 @@ live, the git and Entire deny lists, tooling) and `mcp/servers.json`, then rende
 | `.depot/workflows/ci.yml` | The gate on Depot CI, `mise run ci`, for every push to Entire: one job, or the parallel jobs the manifest's `ciJobs` splits it into, or the part of it a lone `ciJobs` entry runs in its place, the rest left to where you work. A repository that ships has its own `ship.yml`, which calls it first |
 | `.depot/workflows/mirror.yml` | In a repository the baseline's `forge.mirrors` names: on every push of `main` and of a release tag (the manifest's `mirror.tags`), Entire's `main` and every release tag pushed to the read-only GitHub mirror, never forced and never deleted, and a GitHub Release made of every release tag that has none, named as the tag is and noted with its message past the first line |
 | `.agents/siblings` | Pins the sibling commits CI builds against in `siblings.lock` (`pin`, and `sync` before every commit), stops a push carrying a pin CI could never fetch (`verify`), shows where each pin stands (`status`), stops a release unless every sibling is checked out, clean and at its pin (`at-pins`) and fetches them in CI; in a repository another one reads, publishes each pushed commit, in CI, as the git bundle those fetch (baseline `siblings`) |
+| `scripts/lib/common.sh`, `scripts/lib/release.sh`, `scripts/lib/upkeep.sh` | The helpers every shell script under `scripts/` sources; in a public repository, what its release scripts share; and, where the manifest sets `upkeep`, what its disk check, clean and toolchain prune share |
+| `scripts/README.md` | The catalog of `scripts/`, and of each directory the manifest's `scriptDirs` names: each script's purpose line, its tests and the mise tasks that run it. A check fails on a script loose in a folder-sized directory, a folder outside the vocabulary, a `test-*` name or a missing purpose line (workspace/STANDARD.md, "Scripts") |
+| The manifest's `shared` | Each file several repositories share, from its one source under `workspace/shared/`, its first comment line naming that source |
 
 ```bash
 node ../ai/scripts/apply.mjs            # from a repository: render it
 node ../ai/scripts/apply.mjs --check    # exit 1 on drift
-make apply                              # from here: every sibling repository
+mise run apply                          # from here: every sibling repository
+mise run apply:check                    # from here: exit 1 where any has drifted
 ```
 
 The rendered files are committed, so a contributor who never checks out this repository still
 gets a working setup. Every Mountaya repository, public or internal, has the same shape: an internal
 contributor and an outside one open the same `AGENTS.md`, get the same settings and read the
-same onboarding section. To change something everywhere, edit the baseline and run `make apply`.
+same onboarding section. To change something everywhere, edit the baseline and run `mise run apply`.
 
 The full list of what every repository follows, and which of it is rendered or checked, is
 [workspace/STANDARD.md](workspace/STANDARD.md).
@@ -159,7 +163,7 @@ The full list of what every repository follows, and which of it is rendered or c
 | --- | --- | --- |
 | Node, Python (`python3`), jq | pinned in `mise.toml` | The generator, the helpers and their fixture tests, the mirror workflow's push among them |
 | npm | comes with Node | The hook fixture tests, and `npm ci`, which installs `js-yaml`, the YAML parser the validator reads each skill's frontmatter with |
-| make, curl | ship with the system | `make check`, and the helpers that fetch over HTTP |
+| curl | ships with the system | The helpers that fetch over HTTP |
 
 ## Setup
 
@@ -172,10 +176,19 @@ sh .agents/setup --check   # what is missing, changing nothing
 
 | Command | What it does |
 | --- | --- |
+| `mise run sync` | Rebuilds every derived file: providers/, the marketplaces and the shared blocks |
 | `mise run lint` | The skills, plugins and generated files, validated |
-| `mise run test` | The hook, setup and helper fixture tests |
+| `mise run test` | The hook, setup, HTTP helper and webhook signature fixture tests |
 | `mise run ci:quick` | What pre-commit runs: drift and validation |
-| `mise run ci` | The gate: all of the above |
+| `mise run check` | The gate to run before pushing: drift, validation, then the tests |
+| `mise run ci` | The gate CI runs: `mise run check` |
+| `mise run apply` | Renders the agent setup of every sibling repository that has a manifest |
+| `mise run apply:check` | Fails where any sibling repository's agent setup has drifted |
+| `mise run version <X.Y.Z>` | Writes a release into the files (an agent may run it) |
+| `mise run release <X.Y.Z>` | Tags the pushed commit CI passed and waits for the mirror (a person's) |
+
+`mise tasks` lists them; [scripts/README.md](scripts/README.md) says what each script is for and
+which task runs it.
 
 Pre-commit runs `mise run ci:quick`. Every push to Entire runs `mise run ci` on Depot CI
 (`.depot/workflows/ci.yml`), and its result shows as checks on the commit.
@@ -183,13 +196,13 @@ Pre-commit runs `mise run ci:quick`. Every push to Entire runs `mise run ci` on 
 ## Development
 
 ```bash
-make sync     # rebuild providers/, the marketplaces and the shared blocks
-mise run ci   # the gate (make check): drift + validation + hook, setup and helper tests
+mise run sync   # rebuild providers/, the marketplaces and the shared blocks
+mise run ci     # the gate (mise run check): drift + validation + hook, setup and helper tests
 ```
 
 `skills/`, `plugins/`, `mcp/`, `workspace/` and `VERSION` are sources. `providers/`, the three
 `marketplace.json` files, `gemini-extension.json` and every `_mountaya_http.py` are outputs:
-`make check` fails if one is edited by hand. See [CONTRIBUTING.md](CONTRIBUTING.md).
+`mise run check` fails if one is edited by hand. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

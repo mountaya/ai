@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-# Fixture tests for skills/mountaya-webhooks/scripts/verify_signature.py, against the
-# signature vectors the public contract publishes (openapi/api/webhooks/
-# signature-vectors.json in ../schemas). CI checks this repository out alone, so
+# Fixture tests for the webhook signature check, against the contract's signature vectors.
+#
+# The check is skills/mountaya-webhooks/scripts/verify_signature.py, and the vectors are the
+# ones the public contract publishes (openapi/api/webhooks/signature-vectors.json in
+# ../schemas). CI checks this repository out alone, so
 # scripts/fixtures/webhook-signature-vectors.json is a copy of them, compared with the
 # original wherever ../schemas sits beside this checkout.
 #
@@ -13,7 +15,7 @@
 #     stray line break are each reported as what they are;
 #   * the command line exits 0, 1 or 2 as its help says, and never prints the secret.
 #
-# Usage: python3 -I -B scripts/test-webhook-signature.py
+# Usage: python3 -I -B scripts/webhook-signature.test.py
 
 import importlib.util
 import json

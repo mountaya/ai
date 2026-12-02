@@ -6,7 +6,8 @@
 # before it has any effect, and `node ../ai/scripts/apply.mjs --check` fails one that
 # does not.
 #
-# Sourced, never executed: . "$(dirname "$0")/lib/common.sh"
+# Sourced, never executed: . "$(dirname "$0")/lib/common.sh", and from a script one folder
+# down: . "$(dirname "$0")/../lib/common.sh"
 # bash 3.2, because macOS still ships it as /bin/bash, and safe under `set -euo pipefail`.
 
 if [ -t 1 ]; then

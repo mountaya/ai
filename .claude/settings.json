@@ -223,6 +223,10 @@
       "Bash(mise tasks run release:*)",
       "Bash(bash ./scripts/release.sh:*)",
       "Bash(node scripts/release.mjs run:*)",
+      "Bash(bash scripts/release/release.sh:*)",
+      "Bash(bash ./scripts/release/release.sh:*)",
+      "Bash(node scripts/release/release.mjs run:*)",
+      "Bash(node ./scripts/release/release.mjs run:*)",
       "Bash(npm publish:*)",
       "Bash(npx changeset publish:*)",
       "Bash(dart pub publish:*)",
@@ -286,13 +290,15 @@
       "Bash(node scripts/sync.mjs:*)",
       "Bash(node scripts/validate.mjs)",
       "Bash(node scripts/apply.mjs:*)",
-      "Bash(bash scripts/test-hooks.sh)",
-      "Bash(make check)",
-      "Bash(make sync)",
-      "Bash(make test)",
-      "Bash(make apply)",
-      "Bash(bash scripts/test-setup.sh)",
-      "Bash(python3 -I -B scripts/test-http.py)"
+      "Bash(bash scripts/hooks.test.sh)",
+      "Bash(mise run check)",
+      "Bash(mise run sync)",
+      "Bash(mise run test)",
+      "Bash(mise run apply)",
+      "Bash(mise run apply:check)",
+      "Bash(bash scripts/setup.test.sh)",
+      "Bash(python3 -I -B scripts/http.test.py)",
+      "Bash(python3 -I -B scripts/webhook-signature.test.py)"
     ]
   }
 }

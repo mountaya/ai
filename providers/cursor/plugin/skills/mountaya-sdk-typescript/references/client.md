@@ -1,6 +1,6 @@
 # @mountaya/client and @mountaya/client-react
 
-Read this before constructing a client, handling an error, or writing through the Map Studio API. Class names, defaults and options are a snapshot of version `0.1.0` taken 2026-10. Each package's README lists its exact exports: verify there, or at https://docs.mountaya.com/en/sdks/typescript/client/.
+Read this before constructing a client, handling an error, or writing through the Map Studio API. Class names, defaults and options are a snapshot of version `0.2.0` taken 2026-12. Each package's README lists its exact exports: verify there, or at https://docs.mountaya.com/en/sdks/typescript/client/.
 
 ## Contents
 
@@ -11,9 +11,10 @@ Read this before constructing a client, handling an error, or writing through th
 5. [Errors](#errors)
 6. [Retries](#retries)
 7. [Writes](#writes)
-8. [Client options](#client-options)
-9. [React bindings](#react-bindings)
-10. [Traps to avoid](#traps-to-avoid)
+8. [Running an organization](#running-an-organization)
+9. [Client options](#client-options)
+10. [React bindings](#react-bindings)
+11. [Traps to avoid](#traps-to-avoid)
 
 ## Credentials
 
@@ -123,7 +124,7 @@ console.log(itinerary.name, itineraries.length, extensions.metadata.pagination.n
 
 - `getItineraries` is a flat listing of itineraries, filtered (`status`, `is_private`, `activity_id`, `in_collection`, `updated_since`, `q`) and sorted by one `sort` key. `getZones` and `getCollections` list the same way, `getZones` filtered by `status` and `is_private` among others, and `getCollections({ query: { itinerary_id } })` lists where an itinerary is filed.
 - Every listing pages by cursor: 50 rows when the call names no `limit` (1 to 100), and the next page asked for with the `next_cursor` the last one reported, `null` on the last page. `paginate(method, args)` from `@mountaya/client` walks it to its end as an `AsyncIterable`, and only a `null` cursor ends it: a page that holds no row and names a cursor is followed.
-- A collaboration feed and an agent run's events are event streams, which the client refuses as methods. Open them with `createCollabTransport` or `createAgentTransport` from `@mountaya/client/events`.
+- A collaboration feed and an agent run's events are event streams, which the client refuses as methods. Open them with `createCollabTransport` or `createAgentTransport` from `@mountaya/client/events`. An agent run's `AgentMessageDeltaEvent`s are a live preview: a turn the server retries may stream only part of its text, or none, so show the `message` event that follows them, which carries the text whole, in their place.
 - `mountaya.tiles` binds the specification routes only. A tile route is a URL template for the map library: `spec.data.sources[0].tiles`.
 - Each method's doc comment names the publishable-key scope it needs, so a `403` says which scope to enable.
 
@@ -277,6 +278,17 @@ try {
 }
 ```
 
+## Running an organization
+
+The admin unit's organization, billing and usage operations are a server's or an admin tool's, and a write among them is made only when the user asks, as [Writes](#writes) says. What their types, exported from `@mountaya/client/admin`, hold that code must know, beyond what https://docs.mountaya.com/en/sdks/typescript/admin/ shows:
+
+- `new MountayaAdmin(mountaya).organizations.postOrganization({ body })` takes an `OrganizationCreateParams`, whose `terms_accepted` is required and must be `true`: it states that the user the session token names accepts Mountaya's Terms of Service on the new organization's behalf and confirms that it acts for business purposes, and Mountaya keeps a dated record of it. Send it only once that user has accepted in your own interface. `false` is a `MountayaBadRequestError`, and nothing is created.
+- `OrganizationSubscription` carries `ended_at`, a `Date`, and `end_reason`, a `SubscriptionEndReason` (`"requested"`, `"payment-failed"` or `"payment-disputed"`), both `null` while the subscription runs. One whose payments still fail after every retry ends `"payment-failed"`, before its `current_period_end_at`, with a final invoice for the requests made since the last one.
+- `SubscriptionDiscount.covers_through` is the last day of usage, in UTC, a repeating discount covers, and its `ends_at` the start of the day after it. `PromotionCodePreview` carries `duration_in_months` and `covers_through`, what a code would cover were the subscription opened now, so a page can say so before the card is added.
+- Each `UsageDataPoint` and `UsageTilePoint` names the SDK behind its figure, `client_name`, a `UsageClientName` (`"sdk-typescript"`, `"sdk-swift"`, `"sdk-kotlin"`, `"sdk-dart"` or `"unknown"`), and that SDK's `client_version`, as its requests named them in `X-Mountaya-Client`. Neither changes what counts.
+- Every billing period is the calendar month in UTC, so a spent monthly allowance renews on the 1st. What the usage report holds and how the organization is billed are the `mountaya-auth` skill's.
+- A test double that builds these types itself names every field they require: `terms_accepted`, `ended_at` and `end_reason`, `covers_through`, and `client_name` beside `client_version`.
+
 ## Client options
 
 ```ts
@@ -377,5 +389,7 @@ export const App = ({ children }: { children: ReactNode }) => (
 - Expecting `timeoutMs` to bound the whole retry sequence. It bounds each attempt.
 - Retrying a `412`. It says the resource changed since it was read: read it again and decide.
 - Handing one `idempotencyKey` to two different writes. The second is a `400`; the client draws a fresh key for every call you do not hand one.
+- Writing `terms_accepted: true` into code that creates an organization before its user has accepted the Terms of Service. It records that user's dated acceptance on the organization's behalf: ask for it first.
+- Rendering an agent run's deltas as the turn's final text. A retried turn may stream only part of it: the `message` event carries it whole.
 - Calling a collaboration feed or an agent run's events as a method. The client refuses it before sending: open it from `@mountaya/client/events`.
 - Reaching for `mountaya.admin`. The client has no such member: the organization's operations, minting a session token and receiving webhooks are the admin unit's, `new MountayaAdmin(mountaya)` and `constructWebhookEvent` from `@mountaya/client/admin`, and the types only they reach (`Membership`, `PublishableKey`, `WebhookEndpoint` and the rest) are exported there too. The organization lookup alone is the core's, `mountaya.studio.organizations.postOrganizationLookup`.

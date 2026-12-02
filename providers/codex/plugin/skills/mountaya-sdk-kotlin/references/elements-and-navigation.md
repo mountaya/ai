@@ -1,6 +1,6 @@
 # mountaya-geo, mountaya-elements and mountaya-navigation
 
-Read this before computing with the geo layer, showing a map, an elevation profile or a table, or navigating. Class names, parameters and behaviour are a snapshot of version `0.1.0` taken 2026-11. Every snippet here is compiled against the modules by the SDK's own build, as the README's are, but for the few marked skipped, which the README's consumer build compiles: verify there, at https://github.com/mountaya/sdk-kotlin.
+Read this before computing with the geo layer, showing a map, an elevation profile or a table, or navigating. Class names, parameters and behaviour are a snapshot of version `0.2.0` taken 2026-12. Every snippet here is compiled against the modules by the SDK's own build, as the README's are, but for the few marked skipped, which the README's consumer build compiles: verify there, at https://github.com/mountaya/sdk-kotlin.
 
 ## Contents
 
@@ -27,7 +27,7 @@ Read this before computing with the geo layer, showing a map, an elevation profi
 - The views are Jetpack Compose. A Views app hosts one in a `ComposeView`.
 - A Wear OS app, or a car app on Android Auto or Android Automotive, takes the client, the geo layer and the navigation engine, and draws its screen with the platform's own templates from `NavigationState`: no Wear OS or car interface ships in the SDK.
 - On iOS, the map view and the navigation engine come from the Swift SDK (`mountaya-sdk-swift` skill), which a Kotlin Multiplatform app's iOS screens host over a Swift `Mountaya` of their own, the values crossing as the app converts them.
-- MapLibre is an `api` dependency of `mountaya-elements`, within `[13.7.1, 14.0)` at `0.1.0`, so an app that reaches `MapLibreMap` through `MapView`'s `onReady` declares nothing more.
+- MapLibre is an `api` dependency of `mountaya-elements`, within `[13.7.1, 14.0)` at `0.2.0`, so an app that reaches `MapLibreMap` through `MapView`'s `onReady` declares nothing more.
 - Keys: search, routing and every Data API result drawn on a map go through the Data API, under a session token, and the map's catalog, base map and content come from the Tile API. The data elements read an itinerary through your cache, which calls `getItinerary` on the Map Studio API. Each method's documentation names the scope its key needs, and the `mountaya-auth` skill says what each scope reaches.
 
 ## The geo layer
@@ -68,6 +68,7 @@ navigation.close()
 - A position that names no place is answered, never thrown on: a distance is `NaN`, a printed position `null`.
 - The language is always yours to pass. Numbers, dates and times of day are written through the platform's locale services in the locale you name.
 - `formatDateTime(instant, locale, timeZone, dateLength, timeLength)` writes an instant's date at a `DateLength` (`Short`, `Medium`, `Long`, `Full`), its time of day at a `TimeLength` (`Short`, the hour and the minute, or `Medium`, the second too), or both, joined as the locale joins them, each in the locale's own style and on its own 12- or 24-hour clock whatever the device is set to; naming neither writes the long date. The zone is an IANA name you pass, as the language is, and the text is null for a zone the platform does not know.
+- A date in French, whatever its region, is set in French typography, which no platform's locale services apply: the first of a month beside a month written as a word is `1er`, the first in the zone you name (`1er janv. 2027`, `vendredi 1er janvier 2027`), a date in digits keeps its number (`01/01/2027`), and every space inside the date, the one joining it to a time of day among them, is a no-break space, so it never breaks across two lines. The map's readout and the time slider's readout in `mountaya-elements` are written the same way. Every other language reads as its locale services write it.
 - An engine reports its state as a `StateFlow`, which a composable collects and any other reader reads.
 - The elements' words, colours, glyphs and paint are the contract's tables, as values you restyle on a copy: `WordBundle.elements` folded under your own words by `resolveBundle`, `ElementTokens.standard.copy { }`, `GlyphSet.marker` and `GlyphSet.control` read by `parseGlyph` and painted as `glyphPaint` answers, a licensed set of your own built with `GlyphSet.of` and chained with `GlyphSet.chaining`, `MapPaint.standard.copy { }` and `poiStyleOf`. The README's geo layer section shows each.
 - A template the elements hand several values takes each by its placeholder's name, `filledText("{min} to {max}", mapOf("min" to "3", "max" to "8"))`, wherever a language's words put it; a placeholder no value names is written as it stands.
@@ -594,6 +595,7 @@ println(advice(IllegalStateException("Unknown")))
 - Making an `ItineraryResourceCache` per element, or per recomposition. Make one per client, or every element reads the itinerary again.
 - Leaving out `formatCutoffAt` and expecting cut-offs.
 - Writing a moment in UTC, as `Instant.toString()` writes it, or as an empty word where the platform knows no zone of the device's name. Hand no cut-off writer there and leave the line out, as the readout and Trail do.
+- Writing a cut-off with a `java.text` or `java.time` formatter of your own. A French reader then reads `1 janv.` where `formatDateTime` writes `1er janv.`, and a date that may break across two lines: write it with `formatDateTime`, as `cutoffWriter` does.
 - Waiting for the engine to reroute by itself. It reports `OffRoute`, and your app calls `reroute`.
 - Writing the spoken sentences in the SDK's place. An instruction is a key and its arguments, and the words are your app's, in the user's language.
 - Expecting the SDK to ask for location access, or to keep navigating with the screen off. Both are your app's.

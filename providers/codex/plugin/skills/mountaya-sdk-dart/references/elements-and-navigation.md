@@ -1,6 +1,6 @@
 # mountaya_geo, mountaya_elements_flutter and mountaya_navigation_flutter
 
-Read this before computing with the geo layer, showing a map, an elevation profile or a table, or navigating. Class names, parameters and behaviour are a snapshot of version `0.1.0` taken 2026-11. Every snippet here is one of the README's, or holds to it, and the SDK's own gate compiles each but the one marked skipped, which says why: verify there, at https://github.com/mountaya/sdk-dart.
+Read this before computing with the geo layer, showing a map, an elevation profile or a table, or navigating. Class names, parameters and behaviour are a snapshot of version `0.2.0` taken 2026-12. Every snippet here is one of the README's, or holds to it, and the SDK's own gate compiles each but the one marked skipped, which says why: verify there, at https://github.com/mountaya/sdk-dart.
 
 ## Contents
 
@@ -28,7 +28,7 @@ Read this before computing with the geo layer, showing a map, an elevation profi
 - The widgets are Flutter's own `widgets` library: none reads a Material or Cupertino theme, so they sit in either kind of app and take their looks from the scope's tokens.
 - `MapEngine` names no Flutter or MapLibre type, so it runs and is tested on Flutter's host runner. `MapView` draws it over MapLibre Native through `maplibre_gl`.
 - Navigation is a package of its own: a navigation app with no map resolves no `maplibre_gl`, and a map with no navigation links no speech engine. Its engine is Dart over Geo's machine, and its native side reads the device and decides nothing.
-- An app declares `maplibre_gl` itself only to reach the `MapLibreMapController` that `MapView`'s `onReady` hands back, and then within the package's range, `^0.28.0` at `0.1.0`. It sets none of `maplibre_gl`'s HTTP settings, which would take the request hook off.
+- An app declares `maplibre_gl` itself only to reach the `MapLibreMapController` that `MapView`'s `onReady` hands back, and then within the package's range, `^0.28.0` at `0.2.0`. It sets none of `maplibre_gl`'s HTTP settings, which would take the request hook off.
 - On iOS each plugin is a Swift package, which Flutter builds by default, and a CocoaPods pod for an app that turned Swift Package Manager off.
 - Keys: search, routing and every Data API result drawn on a map go through the Data API, under a session token, and the map's catalogue, base map and content come from the Tile API. The data elements read an itinerary through your cache, which calls `getItinerary` on the Map Studio API. Each method's documentation names the scope its key needs, and the `mountaya-auth` skill says what each scope reaches.
 
@@ -64,6 +64,7 @@ print(
 - Every rule is a function at its package's top level, named as the other SDKs name it, and answers the numbers and words they answer for the same input: the contract's fixtures prove each one.
 - A position that names no place is answered, never thrown on: a distance is `NaN`, a printed position `null`.
 - The language is always yours to pass. Numbers, dates and times of day are written through `package:intl` in the locale you name, never `Intl.defaultLocale`. `formatDateTime(instant, locale, timeZone, dateLength:, timeLength:)` writes an instant's date at a `DateLength`, its time of day at a `TimeLength`, or both, joined as the locale joins them, on the locale's own 12- or 24-hour clock whatever the device is set to, in the IANA zone you name, and the long date where you name no length; a zone the tz data holds none of answers `null`.
+- A date in French, whatever its region, is set in French typography, which `package:intl` leaves undone: the first of a month beside a month written as a word is `1er`, the first in the zone you name (`1er janvier 2027`, `vendredi 1er janvier 2027`), a date in digits keeps its number (`01/01/2027`), and every space inside the date, the one joining it to a time of day among them, is a no-break space, so it never breaks across two lines. The readout card and the time slider write their dates the same way. Every other language reads as `package:intl` writes it.
 - The zones are `package:timezone`'s full set, loaded on first use: an app with a UI calls `prepareFormatDateTime()` once its first frame is drawn, which decodes them on another isolate, and the elements do it for you.
 - An engine has one shape, `Engine`: its `state`, read synchronously, `subscribe()`, a broadcast `Stream` told every change in order, and `close()`, called by whoever made it. A broadcast stream hands a late listener nothing, so a widget reads `asValueListenable()` through a `ValueListenableBuilder`, or a `StreamBuilder` given `initialData: engine.state`, each made once where the engine is made, never inside `build`.
 - The elements' words, colours, glyphs and paint are the contract's tables, as values you restyle on a copy: `WordBundle.elements` folded under your own words by `resolveBundle`, `ElementTokens.standard.copyWith(...)`, `GlyphSet.marker` and `GlyphSet.control` read by `parseGlyph` and painted as `glyphPaint` answers, a licensed set of your own built with `GlyphSet.of` and chained with `GlyphSet.chaining`, `MapPaint.standard.copyWith(...)` and `poiStyleOf`. The README's geo layer section shows each.
@@ -809,6 +810,7 @@ navigation.close();
 - Handing an element both an id and an engine, or expecting the `.engine` constructor to close your engine. Each element takes one of the two, and closes only the engine it made.
 - Leaving out `formatCutoffAt` and expecting cut-offs, or writing one in the device's offset rather than its zone. Read `deviceTimeZone()`.
 - Writing a moment in UTC, as ISO 8601, or as an empty word where the device names no zone or `formatDateTime` holds none of its name. Hand no cut-off writer there and leave the line out, as the readout and Trail do.
+- Writing a cut-off with a `DateFormat` of `package:intl`'s yourself. A French reader then reads `1 janvier` where `formatDateTime` writes `1er janvier`, and a date that may break across two lines: write it with `formatDateTime`.
 - Expecting `events` to be a getter. It is a method, `events()`, each call a stream of its own, and a subscription you open is yours to cancel.
 - Waiting for the engine to reroute by itself. It reports `offRoute`, and your app calls `reroute`.
 - Writing the spoken sentences in the SDK's place. An instruction is a key and its arguments, and the words are your app's, in the user's language.

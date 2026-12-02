@@ -1,6 +1,6 @@
 # mountaya-client and mountaya-admin
 
-Read this before building a client, handling an error, or writing through the Map Studio API. `mountaya-admin` is the client's admin unit: importing `com.mountaya.admin.admin` declares `client.admin` on the core's `Mountaya`, the operations that run an organization and mint a session token, with `constructWebhookEvent` and the `WebhookEvent` it answers, and its own types are `AdminSchema`'s. A server or an admin tool depends on it; an app that shows a map, reads data or navigates does not. The organization lookup is the core's, not the admin unit's: `client.studio.organizations.postOrganizationLookup` resolves a publishable key, sent in the body with no credential, to its `RestSchema.Organization`, which a map reads for its watermark alone, by its `white_label`. Class names, defaults and options are a snapshot of version `0.1.0` taken 2026-11. Every snippet here is one of the README's, or a part of one, and the SDK's own build compiles each: verify there, at https://github.com/mountaya/sdk-kotlin.
+Read this before building a client, handling an error, or writing through the Map Studio API. `mountaya-admin` is the client's admin unit: importing `com.mountaya.admin.admin` declares `client.admin` on the core's `Mountaya`, the operations that run an organization and mint a session token, with `constructWebhookEvent` and the `WebhookEvent` it answers, and its own types are `AdminSchema`'s. A server or an admin tool depends on it; an app that shows a map, reads data or navigates does not. The organization lookup is the core's, not the admin unit's: `client.studio.organizations.postOrganizationLookup` resolves a publishable key, sent in the body with no credential, to its `RestSchema.Organization`, which a map reads for its watermark alone, by its `white_label`. Class names, defaults and options are a snapshot of version `0.2.0` taken 2026-12. Every snippet here is one of the README's, or a part of one, and the SDK's own build compiles each: verify there, at https://github.com/mountaya/sdk-kotlin.
 
 ## Contents
 
@@ -12,9 +12,10 @@ Read this before building a client, handling an error, or writing through the Ma
 6. [Errors](#errors)
 7. [Retries](#retries)
 8. [Writes](#writes)
-9. [Webhooks on a JVM server](#webhooks-on-a-jvm-server)
-10. [Client options and tests](#client-options-and-tests)
-11. [Traps to avoid](#traps-to-avoid)
+9. [Running an organization](#running-an-organization)
+10. [Webhooks on a JVM server](#webhooks-on-a-jvm-server)
+11. [Client options and tests](#client-options-and-tests)
+12. [Traps to avoid](#traps-to-avoid)
 
 ## Credentials
 
@@ -127,7 +128,7 @@ client.close()
 ```
 
 - Every listing that pages has its walk beside its method, `walk` before the operation's name (`walkGetItineraries`), a cold `Flow` of rows that reads the listing a page at a time. It takes the method's own arguments and builder, its filters and its sort, and asks for pages of the size the operation states, 50, unless you name another `pageSize`; `maxPages` is the most pages it requests before it stops without an error. `PageWalk` walks a listing through its method and a builder of yours that applies `paged` last, which sets the page's `limit` and `cursor`. A collector that stops early requests no further page.
-- A stream is opened when it is collected and closed when its collector leaves. It reopens, waits and resumes from its last record on the contract's schedule. An agent run's stream ends on `done`.
+- A stream is opened when it is collected and closed when its collector leaves. It reopens, waits and resumes from its last record on the contract's schedule. An agent run's stream ends on `done`. Its `AgentMessageDeltaEvent`s are a live preview: a turn the server retries may stream only part of its text, or none, so show the `AgentMessageEvent` that follows them, which carries the text whole, in their place.
 - An itinerary's or a zone's editor stream is read as the member its session token names. A token given as a value or a function does not tell the client whom it names: under one, apply `readingAsUser` to the stream before any other operator, or that member's own arrival is read as the stream moving on.
 - The Data API is GraphQL, and no query is written by hand: each method sends a generated document selecting every field. `select` asks for less, a `FieldSelection` built by `field(name)` and a block for the fields beneath it. The result's type does not narrow: it is returned whole, and a field not selected is `null`. A field outside the operation's tree is refused with `SelectionException` before the request is built.
 - Data API calls use persisted queries: the first call with a given document costs two requests against the rate limit, and every call after it one small one.
@@ -330,6 +331,17 @@ client.close()
 - A `ConflictException` naming a holder is someone else's lock: do not repeat it blindly.
 - Never call `deleteItinerary` or one of its siblings on inference. Name the resource back to the user first.
 
+## Running an organization
+
+`client.admin`'s organization, billing and usage operations are a server's or an admin tool's, and a write among them is made only when the user asks, as [Writes](#writes) says. What their types hold that code must know, beyond what https://docs.mountaya.com/en/sdks/kotlin/admin/ shows:
+
+- `postOrganization` takes an `AdminSchema.OrganizationCreateParams(name, terms_accepted)`, and `terms_accepted` must be `true`: it states that the user the session token names accepts Mountaya's Terms of Service on the new organization's behalf and confirms that it acts for business purposes, and Mountaya keeps a dated record of it. Send it only once that user has accepted in your own interface. `false` is a `BadRequestException`, and nothing is created.
+- `AdminSchema.OrganizationSubscription` carries `ended_at` and `end_reason`, an `AdminSchema.SubscriptionEndReason` (`Requested`, `PaymentFailed` or `PaymentDisputed`), both null while the subscription runs. One whose payments still fail after every retry ends `PaymentFailed`, before its `current_period_end_at`, with a final invoice for the requests made since the last one.
+- `AdminSchema.SubscriptionDiscount`'s `covers_through` is the last day of usage, in UTC, a repeating discount covers, and its `ends_at` the start of the day after it. `AdminSchema.PromotionCodePreview` carries `duration_in_months` and `covers_through`, what a code would cover were the subscription opened now, so an app can say so before the card is added.
+- Each `AdminSchema.UsageDataPoint` and `AdminSchema.UsageTilePoint` names the SDK behind its figure, `client_name`, an `AdminSchema.UsageClientName` (`SdkTypescript`, `SdkSwift`, `SdkKotlin`, `SdkDart` or `Unknown`), and that SDK's `client_version`, as its requests named them in `X-Mountaya-Client`. Neither changes what counts.
+- Every billing period is the calendar month in UTC, so a spent monthly allowance renews on the 1st. What the usage report holds and how the organization is billed are the `mountaya-auth` skill's.
+- Code that builds these types itself, a test's fixture for one, names every field their factories require: `terms_accepted`, `ended_at` and `end_reason`, `covers_through`, and `client_name` beside `client_version`.
+
 ## Webhooks on a JVM server
 
 `constructWebhookEvent(rawBody, signatureHeader, secret, tolerance, now)`, from `mountaya-admin`, verifies a delivery's `Mountaya-Signature` and answers a `WebhookEvent`, a class per event type, so a `when` reads what each carries and keeps an `else`. A server depends on `mountaya-admin` and imports `com.mountaya.admin.constructWebhookEvent`, `com.mountaya.admin.WebhookSignatureException` and `com.mountaya.admin.generated.WebhookEvent`. It is declared on the jvm alone, as `Credential.Secret(key)` is, and takes the body exactly as it arrived, as a `ByteArray` or as a `String` read by its UTF-8 bytes; the secret is the endpoint's, `whsk_` included, kept in your server's configuration:
@@ -437,5 +449,7 @@ client.close()
 - Answering a `BillingException` in code: a retry, a redirect, a payment form. Show the message, which says where the organization resolves it.
 - Retrying a `PreconditionFailedException`, or sending a write again after an `IdempotentAnswerUnavailableException`. The first says the resource changed since you read it, and the second that the write landed: read the resource again.
 - Handing one `idempotencyKey` to two different writes. The second is a `400`; the client draws a fresh key for every call you do not hand one.
+- Writing `terms_accepted = true` into code that creates an organization before its user has accepted the Terms of Service. It records that user's dated acceptance on the organization's behalf: ask for it first.
+- Rendering an agent run's deltas as the turn's final text. A retried turn may stream only part of it: the `AgentMessageEvent` carries it whole.
 - Verifying a webhook body that was decoded and encoded again. Those are other bytes, and they never verify.
 - Expecting answers in the device's language from a client built with no `language`.

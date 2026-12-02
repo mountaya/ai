@@ -6,10 +6,10 @@
       "mcp": [],
       "permissions": {
         "deny": [],
-        "allow": ["Bash(make lint)", "Bash(make test)", "Bash(make vulncheck)", "Bash(go vet:*)", "Bash(go test:*)"]
+        "allow": ["Bash(mise run lint)", "Bash(mise run test)", "Bash(mise run vulncheck)", "Bash(go vet:*)", "Bash(go test:*)"]
       },
       "public": {
-        "allow": ["Bash(make lint)", "Bash(make test)", "Bash(make vulncheck)", "Bash(go vet:*)", "Bash(go test:*)"]
+        "allow": ["Bash(mise run lint)", "Bash(mise run test)", "Bash(mise run vulncheck)", "Bash(go vet:*)", "Bash(go test:*)"]
       }
     }
   }

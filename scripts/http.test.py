@@ -17,7 +17,7 @@
 #     monthly allowance is raised at once;
 #   * every answer is logged with its X-Request-Id, and never with its query string.
 #
-# Usage: python3 -I -B scripts/test-http.py
+# Usage: python3 -I -B scripts/http.test.py
 
 import contextlib
 import email.message

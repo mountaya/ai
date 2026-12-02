@@ -24,6 +24,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@v2
         with:
+          version: 2026.12.0
           github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
       - name: This commit, as the bundle the repositories that read this one fetch
         run: sh .agents/siblings publish

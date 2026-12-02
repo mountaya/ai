@@ -12,7 +12,7 @@
 #     .env.sample before the toolchain, which runs on mise with its values;
 #   * a second --yes run calls nothing that changes anything.
 #
-# Usage: bash scripts/test-setup.sh
+# Usage: bash scripts/setup.test.sh
 # No set -e: a failing case is reported and counted, and the exit status says whether any did.
 set -u
 
@@ -148,7 +148,7 @@ printf '# sample\n\n## Requirements\n\n## Setup\n\n## Commands\n' >"$REPO/README
 # oras, both of which apply.mjs --check holds it to.
 DEPOT=$(jq -r .toolchain.depot "$ROOT/workspace/baseline.json")
 ORAS=$(jq -r .toolchain.oras "$ROOT/workspace/baseline.json")
-printf 'min_version = "2026.9.15"\n\n[tools]\ndepot = "%s"\noras = "%s"\n\n[tasks.ci]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n\n[tasks.deploy]\nrun = "true"\n' "$DEPOT" "$ORAS" >"$REPO/mise.toml"
+printf 'min_version = "%s"\n\n[tools]\ndepot = "%s"\njq = "%s"\noras = "%s"\n\n[tasks.ci]\nrun = "true"\n\n[tasks.lint]\nrun = "true"\n\n[tasks.deploy]\nrun = "true"\n' "$(jq -r .toolchain.mise "$ROOT/workspace/baseline.json")" "$DEPOT" "$(jq -r .toolchain.jq "$ROOT/workspace/baseline.json")" "$ORAS" >"$REPO/mise.toml"
 printf 'toolchain.log\n.env.*\n' >"$REPO/.git/info/exclude"
 node "$ROOT/scripts/apply.mjs" "$REPO" >/dev/null 2>&1
 

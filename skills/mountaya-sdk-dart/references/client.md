@@ -1,6 +1,6 @@
 # mountaya_client and mountaya_admin
 
-Read this before building a client, handling an error, or writing through the Map Studio API. `mountaya_admin` is the client's admin unit: importing `package:mountaya_admin/mountaya_admin.dart` declares `client.admin` on the core's `Mountaya` as an extension, the operations that run an organization and mint a session token, with `constructWebhookEvent` and the `WebhookEvent` it answers, and its own types are `package:mountaya_admin/admin_schema.dart`'s, imported as `admin_schema`. A server or an admin tool adds it; an app that shows a map, reads data or navigates does not. The organization lookup is the core's, not the admin unit's: `client.studio.organizations.postOrganizationLookup` resolves a publishable key, sent in the body with no credential, to its `rest_schema.Organization`, which a map reads for its watermark alone, by its `white_label`. Class names, defaults and options are a snapshot of version `0.1.0` taken 2026-11. Every snippet here is one of the README's, or holds to it, and the SDK's own gate compiles each: verify there, at https://github.com/mountaya/sdk-dart.
+Read this before building a client, handling an error, or writing through the Map Studio API. `mountaya_admin` is the client's admin unit: importing `package:mountaya_admin/mountaya_admin.dart` declares `client.admin` on the core's `Mountaya` as an extension, the operations that run an organization and mint a session token, with `constructWebhookEvent` and the `WebhookEvent` it answers, and its own types are `package:mountaya_admin/admin_schema.dart`'s, imported as `admin_schema`. A server or an admin tool adds it; an app that shows a map, reads data or navigates does not. The organization lookup is the core's, not the admin unit's: `client.studio.organizations.postOrganizationLookup` resolves a publishable key, sent in the body with no credential, to its `rest_schema.Organization`, which a map reads for its watermark alone, by its `white_label`. Class names, defaults and options are a snapshot of version `0.2.0` taken 2026-12. Every snippet here is one of the README's, or holds to it, and the SDK's own gate compiles each: verify there, at https://github.com/mountaya/sdk-dart.
 
 ## Contents
 
@@ -12,9 +12,10 @@ Read this before building a client, handling an error, or writing through the Ma
 6. [Errors](#errors)
 7. [Retries](#retries)
 8. [Writes](#writes)
-9. [Webhooks on a Dart server](#webhooks-on-a-dart-server)
-10. [Client options and tests](#client-options-and-tests)
-11. [Traps to avoid](#traps-to-avoid)
+9. [Running an organization](#running-an-organization)
+10. [Webhooks on a Dart server](#webhooks-on-a-dart-server)
+11. [Client options and tests](#client-options-and-tests)
+12. [Traps to avoid](#traps-to-avoid)
 
 ## Credentials
 
@@ -153,7 +154,7 @@ await client.close();
 ```
 
 - Every listing that pages has its walk beside its method, `walk` and the operation's name (`walkGetItineraries`), a `Stream` of rows. It takes the listing's typed `query:`, its filters and its `sort` sent on every page, sets each page's `limit` and `cursor` itself, and asks for `PageWalk.defaultPageSize` rows, 50, unless you name another `pageSize:`, up to `PageWalk.maxPageSize`, 100; it stops at the last page or after the `maxPages:` you name, without an error, and asks for no further page once your subscription is cancelled. `PageWalk` is the same walk over any listing you page through yourself.
-- A stream method answers an `EventStream`, opened when it is listened to: a `break` out of an `await for` closes it, and pausing a subscription pauses the socket. It reopens, waits and resumes from its last record on the contract's schedule. An agent run's stream ends on `done`. A stream that delivers nothing for 45 seconds, three missed heartbeats, is a dropped connection, which it reopens as it reopens any other.
+- A stream method answers an `EventStream`, opened when it is listened to: a `break` out of an `await for` closes it, and pausing a subscription pauses the socket. It reopens, waits and resumes from its last record on the contract's schedule. An agent run's stream ends on `done`. Its `AgentMessageDeltaEvent`s are a live preview: a turn the server retries may stream only part of its text, or none, so show the `AgentMessageEvent` that follows them, which carries the text whole, in their place. A stream that delivers nothing for 45 seconds, three missed heartbeats, is a dropped connection, which it reopens as it reopens any other.
 - Only a collaboration stream takes `readingAsUser`, before you listen, so naming a user on any other stream does not compile, and the user a minted session or a session source names wins over the one it states. A token given as a value or a function does not tell the client whom it names: under one, call `readingAsUser`, or that member's own arrival is read as the stream moving on.
 - A `Stream` the client returns is withdrawn by the `signal` of its `options:` too, and ends with the signal's reason.
 - The Data API is GraphQL, and no query is written by hand: each method sends a generated document selecting every field. `select:` asks for less, a `FieldSelection` written as the contract writes one, `true` selecting a field whole, and the narrowed document is sent in the tree's order whatever order you wrote. Dart computes no type from a selection, so the result comes back whole, every field nullable, and a field not selected is `null`. A field outside the operation's tree is refused with a `SelectionException` before the request is built.
@@ -367,6 +368,17 @@ await client.close();
 - A `ConflictException` naming a holder is someone else's lock: do not repeat it blindly.
 - Never call `deleteItinerary` or one of its siblings on inference. Name the resource back to the user first.
 
+## Running an organization
+
+`client.admin`'s organization, billing and usage operations are a server's or an admin tool's, and a write among them is made only when the user asks, as [Writes](#writes) says. What their types hold that code must know, beyond what https://docs.mountaya.com/en/sdks/dart/admin/ shows:
+
+- `postOrganization(body:)` takes an `admin_schema.OrganizationCreateParams(name:, terms_accepted:)`, and `terms_accepted` must be `true`: it states that the user the session token names accepts Mountaya's Terms of Service on the new organization's behalf and confirms that it acts for business purposes, and Mountaya keeps a dated record of it. Send it only once that user has accepted in your own interface. `false` is a `BadRequestException`, and nothing is created.
+- `admin_schema.OrganizationSubscription` carries `ended_at` and `end_reason`, an `admin_schema.SubscriptionEndReason` (`requested`, `paymentFailed` or `paymentDisputed`), both `null` while the subscription runs. One whose payments still fail after every retry ends `paymentFailed`, before its `current_period_end_at`, with a final invoice for the requests made since the last one.
+- `admin_schema.SubscriptionDiscount`'s `covers_through` is the last day of usage, in UTC, a repeating discount covers, and its `ends_at` the start of the day after it. `admin_schema.PromotionCodePreview` carries `duration_in_months` and `covers_through`, what a code would cover were the subscription opened now, so an app can say so before the card is added.
+- Each `admin_schema.UsageDataPoint` and `admin_schema.UsageTilePoint` names the SDK behind its figure, `client_name`, an `admin_schema.UsageClientName` (`sdkTypescript`, `sdkSwift`, `sdkKotlin`, `sdkDart` or `unknown`), and that SDK's `client_version`, as its requests named them in `X-Mountaya-Client`. Neither changes what counts.
+- Every billing period is the calendar month in UTC, so a spent monthly allowance renews on the 1st. What the usage report holds and how the organization is billed are the `mountaya-auth` skill's.
+- Code that builds these types itself, a test's fixture for one, names every parameter their constructors require: `terms_accepted`, `ended_at` and `end_reason`, `covers_through`, and `client_name` beside `client_version`.
+
 ## Webhooks on a Dart server
 
 `constructWebhookEvent(rawBody, signatureHeader, secret, tolerance:, now:)`, which `package:mountaya_admin/mountaya_admin.dart` brings, verifies a delivery's `Mountaya-Signature` and answers a `WebhookEvent`, a class per event type, `<Type>Event`, so a `switch` reads what each carries. It is declared on the Dart VM alone, behind the admin unit's own conditional export, as `SecretCredential` is behind the client's, and takes the body exactly as it arrived, a `Uint8List`, or a `String` read by its UTF-8 bytes. Here on `dart:io`'s own `HttpServer`:
@@ -432,7 +444,7 @@ await for (final request in server) {
 - `onResponse:` is told a `ResponseReport` of every attempt an answer came back to: the operation, the surface, the status, the attempt, whether the answer was replayed for a key, the request id and the rate-limit state. It observes and never steers, and what it throws is dropped. The client records nothing else.
 - `decodeOffIsolateAbove:` is the body size, 256 KiB by default, above which an answer is decoded off the calling isolate, so a large GeoJSON answer costs a Flutter app no frames.
 - `random:` is the `RandomSource` every jitter and every drawn key comes from. Time is no option: the client reads it through `package:clock`'s `clock`, which a zone overrides, so a test drives retries, the session engine's schedule and a stream's silence with `fake_async`, with no wiring and no time of its own spent.
-- Every request also names the SDK that made it, `X-Mountaya-Client: mountaya-dart/<version>`, which no call sets.
+- Every request also names the SDK that made it, `X-Mountaya-Client: mountaya-dart/<version>`, which no call sets, and the organization's usage report names it back, as `client_name` and `client_version`.
 
 A test answers each attempt itself, with `package:http`'s `MockClient`, or its streaming form for an event stream, and no network, and an app watches its traffic through `onResponse`:
 
@@ -484,6 +496,8 @@ await client.close();
 - Retrying a `PreconditionFailedException`, or sending a write again after an `IdempotentAnswerUnavailableException`. The first says the resource changed since you read it, and the second that the write landed: read the resource again.
 - Handing one `idempotencyKey:` to two different writes. The second is a `400`; the client draws a fresh key for every call you do not hand one.
 - Expecting `timeout` to bound the whole retry sequence. It bounds each attempt.
+- Writing `terms_accepted: true` into code that creates an organization before its user has accepted the Terms of Service. It records that user's dated acceptance on the organization's behalf: ask for it first.
+- Rendering an agent run's deltas as the turn's final text. A retried turn may stream only part of it: the `AgentMessageEvent` carries it whole.
 - Verifying a webhook body that was decoded and encoded again. Those are other bytes, and they never verify.
 - Expecting answers in the device's language from a client built with no `language:`.
 - Importing a schema library without its prefix. Many names exist on more than one surface, and the barrel exports none of them.

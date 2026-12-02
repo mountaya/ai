@@ -1,6 +1,6 @@
 # Every tool this repository's scripts run on. `sh .agents/setup` installs them, and the git
 # hooks run every step on them. The gate is `mise run ci`, as in every Mountaya repository.
-min_version = "2026.9.15"
+min_version = "2026.12.0"
 
 [tools]
 node = "26.10.0"
@@ -15,19 +15,40 @@ oras = "1.4.0"
 
 [tasks.ci]
 description = "The gate, which CI runs on every push: drift, validation, hook, setup and helper tests"
-run = "make check"
+run = [{ task = "check" }]
 
 [tasks."ci:quick"]
 description = "What pre-commit runs: drift and validation"
 run = ["node scripts/sync.mjs --check", "node scripts/validate.mjs"]
+
+[tasks.check]
+description = "The gate to run before pushing: drift, validation, then the hook, setup and helper tests"
+run = ["node scripts/sync.mjs --check", "node scripts/validate.mjs", { task = "test" }]
+
+[tasks.sync]
+description = "Rebuilds every derived file: providers/, the marketplaces and the shared blocks"
+run = "node scripts/sync.mjs"
 
 [tasks.lint]
 description = "The skills, plugins and generated files, validated"
 run = "node scripts/validate.mjs"
 
 [tasks.test]
-description = "The hook, setup and helper fixture tests"
-run = "make test"
+description = "The hook, setup, HTTP helper and webhook signature fixture tests"
+run = [
+  "bash scripts/hooks.test.sh",
+  "bash scripts/setup.test.sh",
+  "python3 -I -B scripts/http.test.py",
+  "python3 -I -B scripts/webhook-signature.test.py",
+]
+
+[tasks.apply]
+description = "Renders the agent setup of every sibling repository that has a manifest"
+run = "node scripts/apply.mjs --all"
+
+[tasks."apply:check"]
+description = "Fails where any sibling repository's agent setup has drifted"
+run = "node scripts/apply.mjs --all --check"
 
 # A release of ai, from the hub's `mise run release` or on its own (ai/workspace/baseline.json `release`).
 [tasks.version]

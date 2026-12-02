@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # USAGE-START
-# Releases ai: the annotated tag v<X.Y.Z> on the commit CI passed, pushed to the repository on
-# Entire, then the wait for the public mirror on GitHub, where mirror.yml makes its GitHub Release.
+# Releases ai, as the tag v<X.Y.Z> on the commit CI passed. The annotated tag is pushed to the
+# repository on Entire, then the release waits for the public mirror on GitHub, where mirror.yml
+# makes its GitHub Release.
 #
 #   mise run release <X.Y.Z> [--yes]
 #   mise run release <X.Y.Z> --check
@@ -63,7 +64,7 @@ manifest says would part ways.
 elif ! node scripts/sync.mjs --check >/dev/null 2>&1; then
   release_refuse "A file scripts/sync.mjs builds differs from its source, so a manifest may not name $version.
 
-  Fix: make sync, commit it, push main, then run the release again once CI passed."
+  Fix: mise run sync, commit it, push main, then run the release again once CI passed."
 fi
 release_refused "ai $version"
 

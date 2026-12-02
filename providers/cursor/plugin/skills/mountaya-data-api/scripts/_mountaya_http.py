@@ -13,7 +13,7 @@ A script imports it as a sibling:
 The explicit sys.path line is what keeps the import working under
 `python3 -I`, which does not add the script's directory on its own.
 
-The tests are scripts/test-http.py, run by `make check`.
+The tests are scripts/http.test.py, run by `mise run ci`.
 """
 
 import email.utils
@@ -63,7 +63,7 @@ LIMIT_REACHED = "LIMIT_REACHED"
 
 KEYS_URL = "https://app.mountaya.com/organizations"
 
-# Seams for the tests: scripts/test-http.py replaces them with fakes.
+# Seams for the tests: scripts/http.test.py replaces them with fakes.
 _urlopen = urllib.request.urlopen
 _sleep = time.sleep
 _random = random.SystemRandom()

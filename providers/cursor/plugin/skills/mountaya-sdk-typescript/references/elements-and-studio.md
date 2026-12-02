@@ -1,6 +1,6 @@
 # Elements and Embedded Studio
 
-Read this before drawing a map, an elevation profile or a table with `@mountaya/elements-react`, and before mounting the editor with `@mountaya/studio-react`. Component names, props and entry points are a snapshot of version `0.1.0` taken 2026-10. Each package's README carries its generated export and prop tables: verify there, or at https://docs.mountaya.com/en/sdks/typescript/.
+Read this before drawing a map, an elevation profile or a table with `@mountaya/elements-react`, and before mounting the editor with `@mountaya/studio-react`. Component names, props and entry points are a snapshot of version `0.2.0` taken 2026-12. Each package's README carries its generated export and prop tables: verify there, or at https://docs.mountaya.com/en/sdks/typescript/.
 
 ## Contents
 
@@ -26,6 +26,8 @@ Read this before drawing a map, an elevation profile or a table with `@mountaya/
 | `@mountaya/studio` | No | The editor's rules, tool contracts and stores, with no UI |
 
 `maplibre-gl` is constructed for you. You never call its constructor and never write a tile `transformRequest`: the map derives one from the client it is given, which carries the credential, the tile origin allowed to receive it and the language.
+
+The map's tile worker is published beside `@mountaya/elements`, built from `maplibre-gl` 6.20.0, the release the install lines name. Vite 8's development server and the package's files served as published, from a CDN, find it with nothing written: an application that wrote an `optimizeDeps` entry or a `setWorkerUrl` call for either removes it. A bundler that resolves no asset is told so once in development, with the `setWorkerUrl` call that serves the worker from an address of your own.
 
 `@mountaya/elements-react` brings no design system. `@mountaya/studio-react` brings Mantine as a dependency, so `npm install @mantine/core` is not a step you take.
 
@@ -173,6 +175,7 @@ const formatCutoffAt = (instant: Date): string => cutoffTime.format(instant);
 - A segment table states one row per authored segment. A waypoint table states one row per place per pass.
 - An element with no id, or one still resolving, renders its empty state and keeps its layout.
 - Without `formatCutoffAt` no cut-off is shown, in the waypoint table, the profile and the waypoint card alike.
+- `formatDate(locale, value, options)` and `formatDateRange(locale, start, end, options)` of `@mountaya/elements/i18n` write a date, or a range of two, with the fields the `Intl.DateTimeFormat` options ask for, in the language's own typography: in French the first of a month beside a month written as a word is "1er" ("1er janv. 2027"), the spaces inside a date are no-break spaces, and a range's ends stand either side of a spaced dash ("1er – 31 déc."). Each answers `null` for a value that names no instant or a time zone the runtime does not hold. The map's point readout, the layers panel's time and the studio write their moments through `formatDate`, so a `formatCutoffAt` written with it reads as they do.
 
 ## Embedded Studio
 
@@ -328,6 +331,8 @@ The full version is the `studio-headless` example. Individual surfaces (`Segment
 - Confusing the Map Publishing iframe with Embedded Studio. The first is read-only, on any page, as an iframe. The second edits, inside your product, as components.
 - Forgetting the stylesheet. A missing import looks like a broken build: a misplaced canvas and unstyled controls.
 - Leaving out `formatCutoffAt` and expecting cut-offs. Without it no cut-off is shown.
+- Writing a French date with `Intl.DateTimeFormat` alone and expecting it to read as the map's. `Intl` writes "1 janv." where the elements write "1er janv.", and a date that may break across two lines: write it with `formatDate` of `@mountaya/elements/i18n`.
+- Keeping an `optimizeDeps` entry or a `setWorkerUrl` call written for Vite 8's development server or a CDN. The worker beside the published files is found with neither.
 - Importing `ItineraryProfile` from the package root when no map is on the page. The root brings MapLibre; `/elements` does not.
 - Importing `@mountaya/elements` at its root for the maths alone. Name the subpath.
 - Giving `MapView` a container with no height. Nothing appears.

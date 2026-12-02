@@ -5,12 +5,13 @@
     "defaultMode": "plan"
   },
   "toolchain": {
-    "mise": "2026.9.15",
+    "mise": "2026.12.0",
     "node": "26.10.0",
     "npm": "11.21.0",
     "depot": "2.103.29",
     "oras": "1.4.0",
-    "note": "Every repository's mise.toml sets this min_version and, where it runs Node, pins this Node and this npm, where it has a CI workflow, this Depot CLI, and where that workflow publishes or fetches sibling bundles, this oras. One toolchain for all of them, because a gate builds its siblings on its own pins: a sibling proven on another Node is not the sibling that ships."
+    "jq": "1.8.2",
+    "note": "Every repository's mise.toml sets this min_version and, where it runs Node, pins this Node and this npm, where it has a CI workflow, this Depot CLI and the jq that reads its answers, and where that workflow publishes or fetches sibling bundles, this oras. Every CI workflow installs this very mise, so a commit builds in CI with the mise it was proven with, whatever mise released since. One toolchain for all of them, because a gate builds its siblings on its own pins: a sibling proven on another Node is not the sibling that ships."
   },
   "public": [
     "ai",
@@ -43,6 +44,11 @@
     ],
     "githubWeb": "https://github.com/mountaya",
     "githubFormer": "https://github.com/mountayaapp",
+    "githubHostKeys": [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+      "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=",
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk="
+    ],
     "note": "Every Mountaya repository is an Entire-native repository in the mountaya project, private to its members: its key is <project>/<repo> (what `depot ci run list --repo` and `entire` take) and a person clones it with `<clone>/<repo>`. No committed file links an Entire page, which only a member can open: a public repository is named by its GitHub address, a private one by its clone command or its key. The repositories in `github` are the open-source libraries that stay on GitHub, at <githubWeb>/<repo>. The repositories in `mirrors` are the public ones: Entire-native too, each mirrored read-only to GitHub at that address, where a reader opens it, where a package manager that resolves a Git address (SwiftPM) installs it from, and where a registry's page (npm, Maven Central, pub.dev) sends its readers. A committed file names the mirror by its `https` address, never over SSH, and its source, changes and clones stay on Entire. Nothing pushes to a mirror by hand: `.depot/workflows/mirror.yml`, rendered into the mirrored repository from its manifest's `mirror`, pushes its `main` and its release tags there from Depot CI, on every push of `main` and of every release tag. `githubFormer` is the organisation's address before it was renamed: GitHub redirects it only until another account takes the name, so a committed file naming it is flagged, with the address under <githubWeb> that replaced it."
   },
   "siblings": {
@@ -61,7 +67,22 @@
       "release"
     ],
     "keychainService": "mountaya-release",
-    "note": "Every public repository, those in `forge.mirrors`, releases from the hub's `mise run release`, which follows the pins: the repositories no other pins first, the SDKs one at a time (their suites take the whole machine), then the hub and the website, whose push of `main` ships them. Each one answers to the same `tasks`: `version <X.Y.Z>` writes the release into its files, and an agent may run it; `release <X.Y.Z>`, a person's, tags the pushed commit CI passed, publishes what a registry lacks and waits for the mirror, reading every step's state from the remotes and the registries, so that run again it resumes where it stopped. Where a part of the gate never runs in CI (a device, an Xcode build), the repository's `ci:local` task runs it, and the release runs it on the commit it tags. Credentials come from the macOS Keychain, service `keychainService`, are asked for where missing, and are never written to a file. scripts/lib/release.sh, rendered into each of these repositories, holds what their release scripts share."
+    "note": "Every public repository, those in `forge.mirrors`, releases from the hub's `mise run release`, which follows the pins: the repositories no other pins first, the SDKs one at a time (their suites take the whole machine), then the hub and the website, whose push of `main` ships them. Each one answers to the same `tasks`: `version <X.Y.Z>` writes the release into its files, and an agent may run it; `release <X.Y.Z>`, a person's, tags the pushed commit CI passed, publishes what a registry lacks and waits for the mirror, reading every step's state from the remotes and the registries, so that run again it resumes where it stopped. Where a part of the gate never runs in CI (a device, an Xcode build), the repository's `ci:local` task runs it, and the release runs it on the commit it tags. Credentials come from the environment, else 1Password (`RELEASE_OP_<NAME>`, or the item NAME of the vault `RELEASE_OP_VAULT`), else the macOS Keychain, service `keychainService`, are asked for where missing, each named with where it came from, and are never written to a file. A repository's own release starts the devices its local suites need (`--devices`), and the hub says when. scripts/lib/release.sh, rendered into each of these repositories, holds what their release scripts share."
+  },
+  "scripts": {
+    "folderSized": 15,
+    "folders": {
+      "dev": "The local loop: run, doctor, setup, tunnels, local migrations",
+      "generate": "Writes files from sources, with their drift checks",
+      "check": "The gate's runner and every check, lint and invariant suite",
+      "pack": "Builds what is published",
+      "deploy": "Production operations",
+      "release": "Versioning, tagging and publishing",
+      "upkeep": "Disk, toolchains, cleaning",
+      "lib": "Sourced or imported helpers only",
+      "lint": "The lint rules every TypeScript repository shares, rendered from ai"
+    },
+    "note": "The scripts layout (workspace/STANDARD.md), which apply.mjs checks in a repository's `scripts/` and in each directory its manifest's `scriptDirs` names. A script is a .sh, .mjs, .cjs, .js, .py or .ts file. A directory holding more than `folderSized` scripts, lib/ and the tests aside, puts every one of them in a first-level folder of `folders`, or of the manifest's `scriptFolders`; a smaller one may stay flat, with the same words as name prefixes. apply.mjs renders each directory's catalog, its README.md, from every script's purpose line and the mise tasks that run it."
   },
   "marketplaces": {
     "mountaya": {
@@ -193,6 +214,10 @@
       "Bash(mise tasks run release:*)",
       "Bash(bash ./scripts/release.sh:*)",
       "Bash(node scripts/release.mjs run:*)",
+      "Bash(bash scripts/release/release.sh:*)",
+      "Bash(bash ./scripts/release/release.sh:*)",
+      "Bash(node scripts/release/release.mjs run:*)",
+      "Bash(node ./scripts/release/release.mjs run:*)",
       "Bash(npm publish:*)",
       "Bash(npx changeset publish:*)",
       "Bash(dart pub publish:*)",
