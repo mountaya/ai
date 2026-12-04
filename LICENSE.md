@@ -25,7 +25,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Third-party content
 
-`plugins/mountaya-typescript/skills/google-typescript-best-practices/` is
+`conventions/typescript/mountaya-google-typescript/`, and every copy of it a repository renders, is
 derived from the [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html)
 and is licensed under Apache-2.0, as declared in that skill's own frontmatter.
 The MIT grant above does not extend to it.

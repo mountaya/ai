@@ -1,6 +1,6 @@
 {
   "name": "mountaya",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "mcpServers": {
     "mountaya": {
       "httpUrl": "https://mcp.mountaya.com/",

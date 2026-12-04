@@ -1,5 +1,5 @@
 ---
-name: kotlin-conventions
+name: mountaya-kotlin-conventions
 description: >-
   The Kotlin conventions every Mountaya Kotlin repository shares: the official style guide,
   explicit API mode on every published module, coroutine and Flow discipline, no double-bang, the

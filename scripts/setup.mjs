@@ -27,8 +27,8 @@ import {
   AI,
   baseline,
   cloneCommand,
-  conventionSkills,
   ENTIRE_UNINSTALL,
+  RETIRED_SKILLS,
   entireAgentHooksInstalled,
   entireEnableCommand,
   entireGitHooksInstalled,
@@ -245,21 +245,25 @@ if (has("claude") && !baseline.marketplaces.mountaya.source) {
   });
 }
 
-// Codex and Cursor read skills, not Claude Code plugins. They are installed for the
-// user (-g), never into the repository, where they would read as vendored skills.
+// Codex and Cursor read a repository's skills from its .agents/skills, where the language
+// conventions are rendered, so nothing of the repository's is installed for the user. What they
+// cannot read from it are Entire's skills, which Claude Code gets from Entire's plugin: those are
+// installed for the user (-g). The step also takes out what an earlier version installed for the
+// user, the conventions under their old names, which would now be read twice.
 const skillAgents = [...(has("codex") ? ["codex"] : []), ...(has("cursor-agent") || has("cursor") ? ["cursor"] : [])];
 if (skillAgents.length > 0) {
-  const skills = conventionSkills(manifest);
+  const agents = skillAgents.join(",");
   const key = `skills-${skillAgents.join("-")}`;
-  const value = hash(version, ...skills);
+  const value = hash(version, standaloneRepo ? "standalone" : "entire", ...RETIRED_SKILLS);
   steps.push({
-    title: `Shared conventions${standaloneRepo ? "" : " and Entire's skills"} for ${skillAgents.join(", ")}`,
+    title: standaloneRepo ? `No retired Mountaya skills for ${skillAgents.join(", ")}` : `Entire's skills for ${skillAgents.join(", ")}`,
     required: true,
     check: () => (stamped(key, value) ? { ok: true, detail: `ai ${version}` } : { ok: false, detail: `not installed for ai ${version}` }),
     command: () =>
       [
-        `npx -y skills add ${JSON.stringify(aiPath)} -g -y -a ${skillAgents.join(",")} ${skills.map((skill) => `--skill ${skill}`).join(" ")}`,
-        ...(standaloneRepo ? [] : [`npx -y skills add https://github.com/entireio/skills -g -y -a ${skillAgents.join(",")} --skill '*'`]),
+        // A name that is not installed is no reason to stop: the removal is a cleanup.
+        `(npx -y skills remove -g -y -a ${agents} ${RETIRED_SKILLS.join(" ")} || true)`,
+        ...(standaloneRepo ? [] : [`npx -y skills add https://github.com/entireio/skills -g -y -a ${agents} --skill '*'`]),
       ].join(" && "),
     after: () => stamp(key, value),
   });

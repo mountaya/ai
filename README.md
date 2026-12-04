@@ -82,19 +82,25 @@ mint short-lived session tokens. `mountaya-auth` explains the rest.
 one place its configuration is written; every per-agent file in this repository, and the snippets
 inside the `mountaya-mcp` skill, are rendered from it.
 
-## Engineering plugins
+## Engineering conventions and plugins
 
-For people working **on** a Mountaya repository. Each is a Claude Code plugin; its skills are
-plain `SKILL.md` files any agent can install with `npx skills add <ai-repo> --skill <name>`.
+For people working **on** a Mountaya repository.
+
+**The language conventions** are skills in `conventions/`, one folder per language:
+`mountaya-typescript-conventions` and `mountaya-google-typescript` (`typescript`),
+`mountaya-swift-conventions` (`swift`), `mountaya-kotlin-conventions` (`kotlin`),
+`mountaya-dart-conventions` (`dart`), `mountaya-flutter-conventions` (`flutter`), and
+`mountaya-sdk-parity` (`sdk`), the parity workflow every SDK repository follows. A repository names
+its languages in its manifest's `conventions`, and `scripts/apply.mjs` copies those skills into its
+`.agents/skills/`, where Claude Code, Codex and Cursor all read them. A copy rather than a plugin:
+a public repository is cloned alone, and its contributors' agents find its conventions in it.
+
+**The plugins** carry what a skill cannot, hooks:
 
 | Plugin | Ships | Enable for |
 | --- | --- | --- |
-| `mountaya-core` | `graph-first` (Entire Graph before searching by hand) and `retrieve-via-ctx` skills, a session banner that reports Entire's state, a guard that keeps git and Entire's repository, trail and setup commands the person's | every repository |
-| `mountaya-typescript` | `typescript-conventions`, `google-typescript-best-practices` | repositories with TypeScript |
-| `mountaya-dart` | `dart-conventions`, a guard against `dart compile` artifacts | repositories with Dart |
-| `mountaya-flutter` | `flutter-conventions` | repositories with Flutter |
-| `mountaya-kotlin` | `kotlin-conventions` | repositories with Kotlin |
-| `mountaya-swift` | `swift-conventions` | repositories with Swift |
+| `mountaya-core` | a session banner that reports Entire's state, a guard that keeps git and Entire's repository, trail and setup commands the person's, and Brain's known dead ends when a tool call fails | every repository |
+| `mountaya-dart` | a guard against `dart compile` artifacts | repositories with Dart |
 
 A guard lives in the narrowest plugin where its rule always holds. A guard that fires where its
 rule does not hold teaches the reader to ignore guards.
@@ -104,11 +110,12 @@ Third-party skills are not redistributed here. Each repository vendors the ones 
 ## One setup for every repository
 
 A Mountaya repository does not hand-write its agent configuration. It keeps one file,
-`.agents/manifest.json`, naming the plugins and MCP servers it needs and its own permissions:
+`.agents/manifest.json`, naming the plugins, conventions and MCP servers it needs and its own permissions:
 
 ```json
 {
-  "plugins": ["mountaya-typescript"],
+  "plugins": [],
+  "conventions": ["typescript"],
   "mcp": ["playwright"],
   "permissions": { "deny": ["Bash(npm publish:*)"], "allow": ["Bash(npm run lint)"] },
   "siblings": ["schemas"]
@@ -124,7 +131,8 @@ live, the git and Entire deny lists, tooling) and `mcp/servers.json`, then rende
 
 | File | What is managed |
 | --- | --- |
-| `.claude/settings.json` | Model, effort, marketplaces, plugins, enabled MCP servers, permissions. Hooks and any other key are left as found. |
+| `.claude/settings.json` | Model, effort, the compaction window, marketplaces, plugins, enabled MCP servers, permissions, and Brain's hooks where they are missing. Every other hook and key is left as found. |
+| `.agents/skills/mountaya-*` | A copy of each skill of the languages `conventions` names, removed when the manifest stops naming its language |
 | `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml` | The whole file, removed (with a folder it leaves empty) when it would declare no server |
 | `.claude/rules`, `.claude/skills/*` | Symlinks into `.agents/rules` and `.agents/skills` |
 | `AGENTS.md` | The block between the two `mountaya-ai:tooling` markers. The file itself is required: it is the entry point for every agent. The agent guide `entire brain setup` and `entire graph setup` write is taken out again: the tooling block says the same once |
@@ -206,5 +214,5 @@ mise run ci     # the gate (mise run check): drift + validation + hook, setup an
 
 ## License
 
-MIT. See [LICENSE.md](LICENSE.md). The `google-typescript-best-practices` skill is derived from
+MIT. See [LICENSE.md](LICENSE.md). The `mountaya-google-typescript` skill is derived from
 the Google TypeScript Style Guide and stays under Apache-2.0, as its frontmatter declares.

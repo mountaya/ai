@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "mountaya-dart",
   "displayName": "Mountaya Dart",
-  "version": "1.6.0",
-  "description": "Dart conventions shared across Mountaya's Dart repositories: Effective Dart as Mountaya applies it, sound null safety, no logging, generated types over raw String, and the artifact-free build verb.",
+  "version": "1.7.0",
+  "description": "The one Dart convention worth enforcing at the shell: a guard against the compile verb that leaves an executable in the tree. The Dart conventions themselves are a skill each Dart repository carries in .agents/skills.",
   "author": {
     "name": "Mountaya",
     "url": "https://www.mountaya.com"
@@ -12,10 +12,8 @@
   "license": "MIT",
   "keywords": [
     "dart",
-    "pub",
-    "workspace",
-    "conventions",
-    "null-safety"
+    "guard",
+    "hooks"
   ],
   "repository": "https://github.com/mountaya/ai"
 }

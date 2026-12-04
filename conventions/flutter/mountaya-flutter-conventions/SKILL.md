@@ -1,18 +1,17 @@
 ---
-name: flutter-conventions
+name: mountaya-flutter-conventions
 description: >-
-  The Flutter conventions every Mountaya Flutter repository shares, added to `dart-conventions`,
-  which every Flutter file follows too: composition over inheritance, no rule in a State that a
-  pure-Dart package could hold, const constructors in Flutter's own parameter order, keys only
-  where identity moves, an engine read through a builder, no design system and no third-party
-  plugin in a published widget package, and a published package's channels through Pigeon
-  only. Use when writing or reviewing any widget, splitting a build method, reading an
-  engine's state, reaching for a state-management package or the platform, deciding whether
-  something belongs in a widget or a package below it, or adding a dependency to a published
-  package. SKIP for plain Dart style, null safety, asynchrony and the comment vocabulary (use
-  `dart-conventions`, assumed here and not restated). SKIP for the layer rules of the file you
-  are in: the package graph and the boundary tests live in the repository's own `AGENTS.md` and
-  `SPEC.md`.
+  The Flutter conventions every Mountaya Flutter repository shares, on top of
+  `mountaya-dart-conventions`, which every Flutter file follows too: composition over inheritance,
+  no rule in a State that a pure-Dart package could hold, const constructors in Flutter's own
+  parameter order, keys only where identity moves, an engine read through a builder, no design
+  system and no third-party plugin in a published widget package, and a published package's
+  channels through Pigeon only. Use when writing or reviewing any widget, splitting a build
+  method, reading an engine's state, reaching for a state-management package or the platform,
+  deciding whether something belongs in a widget or a package below it, or adding a dependency to
+  a published package. SKIP for plain Dart style, null safety, asynchrony and the comment
+  vocabulary (use `mountaya-dart-conventions`). SKIP for the layer rules of the file you are in:
+  the package graph and the boundary tests live in the repository's own `AGENTS.md` and `SPEC.md`.
 metadata:
   version: "1.1.4"
 ---
@@ -20,7 +19,7 @@ metadata:
 # Mountaya Flutter conventions
 
 These hold in every Mountaya Flutter repository. A Flutter file follows
-`dart-conventions` too; this skill adds only what changes because a widget tree
+`mountaya-dart-conventions` too; this skill adds only what changes because a widget tree
 is involved, and restates nothing from it.
 
 Anything scoped to one tree (the package graph, which package may import what,

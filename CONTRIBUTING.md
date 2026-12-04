@@ -61,17 +61,28 @@ Any coding agent is welcome here. `AGENTS.md` is the entry point for all of them
 | Agent | What it picks up from this repository |
 | --- | --- |
 | Claude Code | `CLAUDE.md`, which imports `AGENTS.md`; `.claude/settings.json` (model, permissions, plugins, MCP servers); rules and skills under `.claude/` |
-| Codex | `AGENTS.md`, `.agents/skills/` |
-| Cursor | `AGENTS.md` |
+| Codex | `AGENTS.md`; skills under `.agents/skills/`; Entire's hooks in `.codex/hooks.json` |
+| Cursor | `AGENTS.md`; skills under `.agents/skills/`; Entire's hooks in `.cursor/hooks.json` |
 | Any other | `AGENTS.md` and `.agents/` |
 
-**Getting the code.** Every Mountaya repository lives on Entire. Install the Entire CLI and log in once per machine, clone this repository, and let `.agents/setup` do the rest. It clones what this repository builds against beside it, `mountaya/ai` included, installs the git hooks, turns Entire's recording on for every agent, gives your agents the shared conventions, sets Brain up and installs the toolchain. It asks before each step and does only what is missing, so it is also what to run to update; `--check` reports without changing anything.
+**Getting the code.** Every Mountaya repository lives on Entire. Install the Entire CLI and log in once per machine, clone this repository, and let `.agents/setup` do the rest. It clones what this repository builds against beside it, `mountaya/ai` included, installs the git hooks, turns Entire's recording on for every agent, gives Codex and Cursor Entire's skills, sets Brain up and installs the toolchain. It asks before each step and does only what is missing, so it is also what to run to update; `--check` reports without changing anything.
 
 ```bash
 brew install --cask entireio/tap/entire && entire login   # once per machine (Linux: curl -fsSL https://entire.com/install.sh | bash)
 entire repo clone /et/mountaya/ai
 cd ai && sh .agents/setup
 ```
+
+**Tools.** `entire` and `mise` are required. Every other tool here is optional, and nothing in the repository fails without it.
+
+| Tool | What it does here | Install | Without it |
+| --- | --- | --- | --- |
+| `entire` (required) | Hosts every Mountaya repository and records agent sessions as checkpoints linked to commits; its git hooks record every session. Its Graph plugin answers structural questions (where a symbol is defined, what calls it, what a change breaks); its Brain plugin holds the memory of past work. | CLI 0.12.2 or newer: `brew install --cask entireio/tap/entire` (Linux: `curl -fsSL https://entire.com/install.sh \| bash`), then `entire login`. Plugins: `entire plugin install brain` (0.4.0 or newer) and `entire plugin install graph` (0.6.0 or newer), then `entire brain setup --no-backfill --no-daemon`. For recall across repositories: `entire brain workspace create mountaya`, then `entire brain workspace add mountaya <path>` for each checkout | Nothing can be cloned or pushed, sessions are not recorded and the git hooks skip Entire's steps. Without the plugins, fall back to search and reading files. |
+| `mise` (required) | Installs every tool the repository's commands run, at the version its `mise.toml` pins (Node, Go, the linters, the CLIs), and the git hooks run every step on them. Docker Desktop is the one tool installed by hand. | `sh .agents/setup` installs it (`brew install mise`), then add `eval "$(mise activate zsh)"` (or bash, fish) to your shell profile so a shell in the repository uses the pinned tools | The git hooks refuse every step, and a command runs on whatever version the shell happens to have. |
+| `rtk` | Rewrites shell commands so their output costs fewer tokens. A user-level hook, never a repository setting. | brew install rtk, then add the `rtk hook claude` PreToolUse hook to ~/.claude/settings.json | Nothing breaks. Command output is unfiltered. |
+| `context-mode` | Runs large-output work (logs, JSON, web pages) in a sandbox so only the answer enters the conversation. | claude plugin marketplace add github:mksglu/context-mode | The `ctx_*` tools do not exist. Read files with offset and limit instead. |
+
+`entire brain setup` without `--no-backfill --no-daemon` installs a background service and spends model tokens distilling past sessions: choose that deliberately. `entire brain workspace watch mountaya` keeps every brain of the workspace fresh and spends none.
 
 **CI runs on Depot.** Every push to Entire runs the gate, `mise run ci` (tests and the build), on Depot CI, and each job shows as a check on the commit in Entire. Run `depot login` once, and `depot ci run list` and `depot ci logs <run>` read its runs from your terminal; `depot ci run --workflow .depot/workflows/ci.yml`, with the Depot CLI `mise.toml` pins, runs it on your uncommitted changes, without a push. Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI: a commit can be pinned there once its run has passed its publish step. A push of `main` or of a release tag also reaches the read-only public mirror on GitHub, https://github.com/mountaya/ai, from Depot CI: the mirror takes no change of its own, so clone, push and open trails here. `pre-commit` runs `mise run ci:quick`: formatting and linting, and `git commit --no-verify` skips it.
 

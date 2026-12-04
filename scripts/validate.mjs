@@ -240,6 +240,8 @@ function checkSkill(file, { product }) {
   const length = (fields.description ?? "").length;
   if (length < 80 || length > 1024) fail(relative, `description is ${length} characters, expected 80 to 1024`);
   if (!/\b(use|triggers? on)\b/i.test(fields.description ?? "")) fail(relative, "description does not say when to use the skill");
+  // An engineering skill sits beside others that cover nearby ground, so it says where it stops.
+  if (!product && !/\bSKIP\b/.test(fields.description ?? "")) fail(relative, "description has no SKIP clause saying when another skill, or none, applies instead");
   if (product) {
     for (const key of Object.keys(fields)) {
       if (!PRODUCT_FRONTMATTER.includes(key)) fail(relative, `frontmatter field "${key}" is not allowed in a product skill`);
@@ -495,9 +497,29 @@ function checkEmDashes(file) {
 
 for (const file of walk(at("skills"), (name) => name === "SKILL.md")) checkSkill(file, { product: true });
 for (const file of walk(at("plugins"), (name) => name === "SKILL.md")) checkSkill(file, { product: false });
+for (const file of walk(at("conventions"), (name) => name === "SKILL.md")) checkSkill(file, { product: false });
 for (const file of walk(at("skills"), (name) => name.endsWith(".md"))) checkProse(file);
 for (const file of walk(at("skills"), (name) => name.endsWith(".md"))) checkEmDashes(file);
 for (const file of walk(at("plugins"), (name) => name.endsWith(".md")).filter((file) => file.includes(`${path.sep}skills${path.sep}`))) checkEmDashes(file);
+for (const file of walk(at("conventions"), (name) => name.endsWith(".md"))) checkEmDashes(file);
+
+// Every skill this repository ships carries the mountaya- prefix, so a reader tells it from a
+// vendored one wherever it lands, and no two share a name: a repository receives skills from
+// several of these folders at once, and a loader keeps only one of two with the same name.
+{
+  const seen = new Map();
+  for (const root of ["skills", "conventions", "plugins"]) {
+    for (const file of walk(at(root), (name) => name === "SKILL.md")) {
+      const relative = path.relative(ROOT, file);
+      const name = path.basename(path.dirname(file));
+      if (!name.startsWith("mountaya-")) fail(relative, `skill "${name}" is not named mountaya-<name>`);
+      if (seen.has(name)) fail(relative, `skill "${name}" is also ${seen.get(name)}`);
+      seen.set(name, relative);
+      const lines = fs.readFileSync(file, "utf8").split("\n").length;
+      if (lines > 500) fail(relative, `is ${lines} lines: keep a SKILL.md under 500 and move the detail into a reference beside it`);
+    }
+  }
+}
 for (const name of ["README.md", "AGENTS.md", "CONTRIBUTING.md"]) checkProductOrder(at(name));
 
 for (const file of [...walk(ROOT, (name) => name.endsWith(".json"))].filter((file) => !file.includes("node_modules"))) {

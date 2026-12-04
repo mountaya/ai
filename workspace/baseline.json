@@ -2,7 +2,9 @@
   "claude": {
     "model": "claude-opus-5-5",
     "effortLevel": "xhigh",
-    "defaultMode": "plan"
+    "autoCompactWindow": 750000,
+    "defaultMode": "plan",
+    "note": "effortLevel is the default for building. Planning runs at max through a skill whose `effort: max` holds for the turn that invokes it; settings cannot say max. autoCompactWindow is the context size at which Claude Code compacts on its own."
   },
   "toolchain": {
     "mise": "2026.12.0",
@@ -131,6 +133,22 @@
         "mountaya_secret_key": "sk_[A-Za-z0-9]{16,}",
         "mountaya_session_token": "sess_[A-Za-z0-9_-]{16,}",
         "mountaya_share_token": "share_[0-9a-f]{32}"
+      }
+    },
+    "brainHooks": {
+      "note": "Brain's hooks, as `entire brain setup` wires them. apply.mjs adds one to .claude/settings.json where no hook of Brain's for the same moment is there yet, and leaves one that is as found. pre-edit surfaces the memories anchored to a file before it is edited; Codex and Cursor have no such hook, and get the same memories by asking `entire brain recall --locus <file>`, as AGENTS.md tells them. The post-failure hook, which needs the failed command's output reshaped, is mountaya-core's.",
+      "claude": {
+        "PreToolUse": [
+          {
+            "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "sh -c 'if command -v entire-brain >/dev/null 2>&1; then exec entire-brain hook pre-edit --claude-hook; fi; if command -v entire >/dev/null 2>&1; then exec entire brain hook pre-edit --claude-hook; fi; exit 0'"
+              }
+            ]
+          }
+        ]
       }
     }
   },
@@ -309,12 +327,11 @@
     }
   ],
   "memory": [
-    "Start a substantial task with `entire brain brief \"<task>\" --json`. Look for earlier work with `entire search \"<topic>\" --compact`, and across every Mountaya repository with `entire brain workspace query mountaya \"<query>\"`.",
-    "Record a decision, gotcha or invariant the code cannot show with `entire brain remember \"<fact>\" --kind decision|gotcha|invariant`, and read them back with `entire brain recall \"<query>\"`. `--path` takes a taxonomy path (`architecture.billing.decision`), never a file; `recall --locus <file or symbol>` narrows to code. A fact about the repository goes to Brain, which every agent shares; an agent's own memory is for the person's preferences.",
-    "Brain records into the repository the command runs in, and Entire records a session in the repository its working directory is in. So a session that changes a sibling works inside it: `cd ../<repo>` stays there for a session that lists it among its working directories, as platform's lists every sibling, Entire then records the session there too, and the commit the person makes there links its checkpoint. Read the sibling's AGENTS.md before changing it, since its rules do not load from here. A fact about a sibling is recorded from inside it (`cd ../<repo> && entire brain remember ...`), and one that holds in every repository with `--global`.",
-    "Before changing a line you do not understand, ask `entire why <file>:<line>`: it names the commit, the checkpoint and the prompt behind it.",
-    "Brain and checkpoints say what was decided and what went wrong before. Current source and a passing test outrank both.",
-    "`entire brain setup` without `--no-backfill --no-daemon` installs a background service and spends model tokens distilling past sessions. Choose that deliberately: `entire brain workspace watch mountaya` keeps every brain of the workspace fresh and spends none."
+    "Start a substantial task with `entire brain brief \"<task>\" --json`, and look for earlier work with `entire search \"<topic>\" --compact` (across every Mountaya repository: `entire brain workspace query mountaya \"<query>\"`).",
+    "Before editing a file, `entire brain recall --locus <file>` lists what Brain knows about it (Claude Code is shown it on its own). Before changing a line you do not understand, ask `entire why <file>:<line>`.",
+    "Record a durable decision, gotcha or invariant the code cannot show with `entire brain remember \"<fact>\" --kind decision|gotcha|invariant`, naming the file or symbol it is about so it surfaces there. `--path` takes a taxonomy path (`architecture.billing.decision`), never a file. Facts about a repository go to Brain, which every agent shares; an agent's own memory holds only the person's preferences.",
+    "Brain and Entire record in the repository a command or session runs in: change a sibling from inside it (`cd ../<repo>`), after reading its AGENTS.md, and record a fact about it from there.",
+    "Brain and checkpoints say what was decided and what failed before. Current source and a passing test outrank both."
   ],
   "gitignore": [
     ".claude/settings.local.json",

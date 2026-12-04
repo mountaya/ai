@@ -1,11 +1,11 @@
 ---
-name: dart-conventions
+name: mountaya-dart-conventions
 description: >-
   The Dart conventions every Mountaya Dart repository shares: Effective Dart as Mountaya applies
   it, sound null safety with no `!`, Future and Stream discipline, the comment vocabulary, no
   logging, generated types over raw `String`, the environment behind a seam, dependency ranges, a
   public API written down, and never compiling with the verb that leaves a build artifact. Use when
-  writing or reviewing any .dart file, a Flutter file included (`flutter-conventions` adds to this
+  writing or reviewing any .dart file, a Flutter file included (`mountaya-flutter-conventions` adds to this
   skill there and replaces none of it), choosing between a class and a record, naming anything,
   reaching for a logger, the clock or a stream, adding a dependency, exporting from a barrel, or
   running the gate. SKIP for the layer rules of the file you are in: package boundaries, the
@@ -18,7 +18,7 @@ metadata:
 # Mountaya Dart conventions
 
 These hold in every Mountaya Dart repository, and in every Flutter file there:
-`flutter-conventions` adds what changes because a widget tree is involved, and
+`mountaya-flutter-conventions` adds what changes because a widget tree is involved, and
 replaces nothing here. Anything scoped to one tree (the package graph, the
 boundary rules, the conformance obligation, which module owns which layer) lives
 in that repository's own `AGENTS.md` and `SPEC.md`, which are always-on there and

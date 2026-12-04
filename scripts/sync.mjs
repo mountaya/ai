@@ -4,7 +4,9 @@
 // Sources (edit these):
 //   VERSION                 the one version every manifest carries
 //   skills/                 product skills, plus skills/_shared/
-//   plugins/                engineering plugins
+//   plugins/                engineering plugins (hooks only: mountaya-core, mountaya-dart)
+//   conventions/            the language conventions, which scripts/apply.mjs renders into the
+//                           repositories whose manifest names them; nothing here derives from them
 //   mcp/servers.json        the MCP catalog
 //   workspace/product.json  the product plugin's metadata
 //   workspace/baseline.json where this repository lives (`forge`)

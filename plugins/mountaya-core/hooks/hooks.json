@@ -1,5 +1,5 @@
 {
-  "description": "mountaya-core: SessionStart identity/context banner, and a PreToolUse(Bash) guard for the writes every Mountaya repository forbids.",
+  "description": "mountaya-core: the SessionStart banner, a PreToolUse(Bash) guard for the writes every Mountaya repository forbids, and Brain's known dead ends when a tool call fails.",
   "hooks": {
     "SessionStart": [
       {
@@ -21,6 +21,17 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-bash-guard.sh\"",
             "statusMessage": "Validating bash...",
             "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/brain-post-failure.sh\"",
+            "timeout": 10
           }
         ]
       }

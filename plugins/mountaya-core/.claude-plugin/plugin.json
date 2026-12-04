@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "mountaya-core",
   "displayName": "Mountaya Core",
-  "version": "1.6.0",
-  "description": "Tool-usage policy every Mountaya repository shares: Entire Graph first for code structure, context-mode for large output, a session banner, and the guard that keeps git and Entire's account commands the person's.",
+  "version": "1.7.0",
+  "description": "The guards and the banner every Mountaya repository shares: a session banner that reports Entire's state, a guard that keeps git and Entire's account commands the person's, and Brain's known dead ends surfaced when a command fails.",
   "author": {
     "name": "Mountaya",
     "url": "https://www.mountaya.com"
@@ -12,10 +12,9 @@
   "license": "MIT",
   "keywords": [
     "entire",
-    "graph",
-    "context",
-    "retrieval",
-    "git-guard"
+    "brain",
+    "git-guard",
+    "hooks"
   ],
   "repository": "https://github.com/mountaya/ai"
 }

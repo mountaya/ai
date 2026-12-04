@@ -31,6 +31,11 @@ export const isGenerated = (text) => text.includes(GENERATED) || text.includes(F
 // Where Entire writes each agent's hooks. Every one of them is recorded.
 export const ENTIRE_AGENTS = { "claude-code": ".claude/settings.json", codex: ".codex/hooks.json", cursor: ".cursor/hooks.json" };
 
+// What a hook command of Entire's carries: the CLI's own recording hooks, and Brain's, which
+// `entire brain setup` wires (the plugin installed alone answers as `entire-brain`).
+export const ENTIRE_HOOK_MARKS = ["entire hooks", "entire brain hook", "entire-brain hook"];
+export const isEntireCommand = (command) => ENTIRE_HOOK_MARKS.some((mark) => (command ?? "").includes(mark));
+
 // The line every git hook .githooks/install writes into .git/hooks carries.
 export const HOOK_MARK = "mountaya-ai git hook";
 
@@ -164,7 +169,7 @@ export function entireLeftovers(repo) {
   return [
     ...(exists(path.join(repo, ".entire")) ? [".entire/"] : []),
     ...(entireGitHooksInstalled(repo) ? ["its git hooks"] : []),
-    ...agentFiles.filter((file) => contains(path.join(repo, file), "entire hooks")).map((file) => `its hooks in ${file}`),
+    ...agentFiles.filter((file) => ENTIRE_HOOK_MARKS.some((mark) => contains(path.join(repo, file), mark))).map((file) => `its hooks in ${file}`),
   ];
 }
 
@@ -181,17 +186,56 @@ export function entireEnableCommand(repo) {
   return `entire enable --agent claude-code${push} --telemetry=false --project && entire agent add codex && entire agent add cursor`;
 }
 
-// The engineering skills a repository's agents get from this one: mountaya-core's
-// and those of the plugins its manifest names.
-export function conventionSkills(manifest) {
-  return (manifest.plugins ?? [])
-    .concat("mountaya-core")
-    .flatMap((name) => {
-      const dir = path.join(AI, "plugins", name, "skills");
-      return exists(dir) ? fs.readdirSync(dir).filter((skill) => exists(path.join(dir, skill, "SKILL.md"))) : [];
+// The engineering skills a repository's agents get from this one, the conventions of the languages
+// it is written in. They are rendered: a manifest names its languages in `conventions`, and
+// scripts/apply.mjs copies
+// each folder of ai/conventions/<language>/ into the repository's .agents/skills/, where Claude Code
+// (through .claude/skills), Codex and Cursor all read them. Nothing is installed for the user.
+export const CONVENTIONS = path.join(AI, "conventions");
+
+// Every language ai/conventions holds, and the skills each renders: [{ language, name, dir }].
+export function conventionCatalog() {
+  if (!exists(CONVENTIONS)) return [];
+  return fs
+    .readdirSync(CONVENTIONS, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((language) => {
+      const root = path.join(CONVENTIONS, language.name);
+      return fs
+        .readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && exists(path.join(root, entry.name, "SKILL.md")))
+        .map((entry) => ({ language: language.name, name: entry.name, dir: path.join(root, entry.name) }));
     })
-    .sort();
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+// The skills a manifest's `conventions` render into its repository.
+export function conventionSkills(manifest) {
+  const languages = manifest.conventions ?? [];
+  return conventionCatalog().filter((skill) => languages.includes(skill.language));
+}
+
+// The language plugins this repository once shipped, and the `conventions` entry that replaced
+// each. A manifest still naming one is told what to write instead.
+export const RETIRED_PLUGINS = {
+  "mountaya-typescript": "typescript",
+  "mountaya-swift": "swift",
+  "mountaya-kotlin": "kotlin",
+  "mountaya-flutter": "flutter",
+};
+
+// The skills those plugins and mountaya-core installed for Codex and Cursor under the user's home,
+// which .agents/setup removes: the repositories now carry them, under their mountaya- names.
+export const RETIRED_SKILLS = [
+  "typescript-conventions",
+  "google-typescript-best-practices",
+  "swift-conventions",
+  "kotlin-conventions",
+  "dart-conventions",
+  "flutter-conventions",
+  "graph-first",
+  "retrieve-via-ctx",
+];
 
 // The repositories a clone needs beside it: `ai` (the conventions, the generator,
 // this setup), the manifest's `siblings`, and every repository a linked skill

@@ -9,7 +9,8 @@ repository is for; this file says how to change it.
 | --- | --- | --- |
 | `skills/<name>/` | Product skills, read by people integrating Mountaya | yes |
 | `skills/_shared/` | The usage-policy block and the Python helper every product skill shares | yes |
-| `plugins/<name>/` | Engineering plugins for Mountaya's own repositories | yes |
+| `conventions/<language>/<skill>/` | The language conventions and the SDK parity workflow, rendered into the repositories whose manifest names the language | yes |
+| `plugins/<name>/` | Engineering plugins for Mountaya's own repositories: hooks only | yes |
 | `mcp/servers.json` | The MCP server catalog | yes |
 | `workspace/baseline.json` | What every Mountaya repository's agent setup shares | yes |
 | `workspace/STANDARD.md` | The repository agent standard `scripts/apply.mjs` renders and checks | yes, with the script |
@@ -66,8 +67,12 @@ installs it, and `sh .agents/setup` and CI run that before the gate.
 
 ## Skill shape
 
-Frontmatter is `name` (equal to the directory), `description` (what it covers, then "Use when
-...", 80 to 1024 characters) and, where the skill runs a command, `allowed-tools`. The body is,
+Every skill here is named `mountaya-<name>`, uniquely across `skills/`, `conventions/` and
+`plugins/`, and its `SKILL.md` stays under 500 lines. Frontmatter is `name` (equal to the
+directory), `description` (what it covers, then "Use when ...", 80 to 1024 characters; an
+engineering skill also says "SKIP for ..." where another skill or none applies) and, where the skill
+runs a command, `allowed-tools`. A convention skill is public: it reaches every repository that
+renders it, the public ones included, so it names nothing of Mountaya's private repositories. The body is,
 in order: a few pinned facts, a routing table, critical rules written as `*Always ...*` or
 `*Never ...*` with the reason, and links to the live documentation. Long tables go in
 `references/*.md`, each starting with a table of contents and ending with "Traps to avoid".
@@ -77,30 +82,18 @@ in order: a few pinned facts, a routing table, critical rules written as `*Alway
 
 ## Agent tooling
 
-`entire` and `mise` are required. Every other tool here is optional, and nothing in the repository fails without it.
+`entire` and `mise` are required; `CONTRIBUTING.md` says how to install them and what else helps. `sh .agents/setup --check` reports what is missing (running it without `--check` is the person's).
 
-| Tool | What it does here | Install | Without it |
-| --- | --- | --- | --- |
-| `entire` (required) | Hosts every Mountaya repository and records agent sessions as checkpoints linked to commits; its git hooks record every session. Its Graph plugin answers structural questions (where a symbol is defined, what calls it, what a change breaks); its Brain plugin holds the memory of past work. | CLI 0.12.2 or newer: `brew install --cask entireio/tap/entire` (Linux: `curl -fsSL https://entire.com/install.sh \| bash`), then `entire login`. Plugins: `entire plugin install brain` (0.4.0 or newer) and `entire plugin install graph` (0.6.0 or newer), then `entire brain setup --no-backfill --no-daemon`. For recall across repositories: `entire brain workspace create mountaya`, then `entire brain workspace add mountaya <path>` for each checkout | Nothing can be cloned or pushed, sessions are not recorded and the git hooks skip Entire's steps. Without the plugins, fall back to search and reading files. |
-| `mise` (required) | Installs every tool the repository's commands run, at the version its `mise.toml` pins (Node, Go, the linters, the CLIs), and the git hooks run every step on them. Docker Desktop is the one tool installed by hand. | `sh .agents/setup` installs it (`brew install mise`), then add `eval "$(mise activate zsh)"` (or bash, fish) to your shell profile so a shell in the repository uses the pinned tools | The git hooks refuse every step, and a command runs on whatever version the shell happens to have. |
-| `rtk` | Rewrites shell commands so their output costs fewer tokens. A user-level hook, never a repository setting. | brew install rtk, then add the `rtk hook claude` PreToolUse hook to ~/.claude/settings.json | Nothing breaks. Command output is unfiltered. |
-| `context-mode` | Runs large-output work (logs, JSON, web pages) in a sandbox so only the answer enters the conversation. | claude plugin marketplace add github:mksglu/context-mode | The `ctx_*` tools do not exist. Read files with offset and limit instead. |
-
-`sh .agents/setup` installs or updates everything this table names, and checks the rest. It is the person's to run; an agent runs it with `--check` only, to report what is missing.
-
-### Code structure
-
-Ask Entire Graph before searching by hand: `entire graph query --profile full "<the task in one sentence>"` finds the code for a task, and `entire graph impact --symbol <name>` shows what a change to a symbol reaches. `entire graph agent-guide` is the reference for the installed version; the `graph-first` skill says when to use which.
+- **Code structure:** `entire graph query --profile full "<the task in one sentence>"` finds the code for a task, and `entire graph impact --symbol <name>` shows what a change to a symbol reaches, before you search by hand.
 
 <!-- entire-agent:begin -->
 ### Memory of past work
 
-- Start a substantial task with `entire brain brief "<task>" --json`. Look for earlier work with `entire search "<topic>" --compact`, and across every Mountaya repository with `entire brain workspace query mountaya "<query>"`.
-- Record a decision, gotcha or invariant the code cannot show with `entire brain remember "<fact>" --kind decision|gotcha|invariant`, and read them back with `entire brain recall "<query>"`. `--path` takes a taxonomy path (`architecture.billing.decision`), never a file; `recall --locus <file or symbol>` narrows to code. A fact about the repository goes to Brain, which every agent shares; an agent's own memory is for the person's preferences.
-- Brain records into the repository the command runs in, and Entire records a session in the repository its working directory is in. So a session that changes a sibling works inside it: `cd ../<repo>` stays there for a session that lists it among its working directories, as platform's lists every sibling, Entire then records the session there too, and the commit the person makes there links its checkpoint. Read the sibling's AGENTS.md before changing it, since its rules do not load from here. A fact about a sibling is recorded from inside it (`cd ../<repo> && entire brain remember ...`), and one that holds in every repository with `--global`.
-- Before changing a line you do not understand, ask `entire why <file>:<line>`: it names the commit, the checkpoint and the prompt behind it.
-- Brain and checkpoints say what was decided and what went wrong before. Current source and a passing test outrank both.
-- `entire brain setup` without `--no-backfill --no-daemon` installs a background service and spends model tokens distilling past sessions. Choose that deliberately: `entire brain workspace watch mountaya` keeps every brain of the workspace fresh and spends none.
+- Start a substantial task with `entire brain brief "<task>" --json`, and look for earlier work with `entire search "<topic>" --compact` (across every Mountaya repository: `entire brain workspace query mountaya "<query>"`).
+- Before editing a file, `entire brain recall --locus <file>` lists what Brain knows about it (Claude Code is shown it on its own). Before changing a line you do not understand, ask `entire why <file>:<line>`.
+- Record a durable decision, gotcha or invariant the code cannot show with `entire brain remember "<fact>" --kind decision|gotcha|invariant`, naming the file or symbol it is about so it surfaces there. `--path` takes a taxonomy path (`architecture.billing.decision`), never a file. Facts about a repository go to Brain, which every agent shares; an agent's own memory holds only the person's preferences.
+- Brain and Entire record in the repository a command or session runs in: change a sibling from inside it (`cd ../<repo>`), after reading its AGENTS.md, and record a fact about it from there.
+- Brain and checkpoints say what was decided and what failed before. Current source and a passing test outrank both.
 <!-- entire-agent:end -->
 
 ### Review and CI
@@ -113,16 +106,6 @@ Ask Entire Graph before searching by hand: `entire graph query --profile full "<
 - Review happens on Entire trails. Read one with `entire trail show <number>` and answer its findings with `entire trail finding` (the `address-findings` skill). Creating, approving and merging a trail is the person's.
 - Entire's repository, trail, login and setup commands are the person's too: suggest them, never run them.
 
-### Shared conventions
-
-Claude Code: model `claude-opus-5-5`, effort `xhigh`, plugins `mountaya-core@mountaya`, `entire@entire-skills`, all set in `.claude/settings.json`.
-
-Any other agent: the same conventions are plain skills in this repository:
-
-```bash
-npx skills add . -g --skill graph-first --skill retrieve-via-ctx
-```
-
-Entire's own skills (search, explain, recall, review, address-findings and the rest) come with `entire@entire-skills` in Claude Code. Any other agent installs them with `npx skills add https://github.com/entireio/skills -g --all`.
+Claude Code runs `claude-opus-5-5` at effort `xhigh` with the plugins `mountaya-core@mountaya`, `entire@entire-skills`, all set in `.claude/settings.json`. Entire's own skills (search, recall, explain, review, address-findings) come with `entire@entire-skills` there, and `.agents/setup` installs them for Codex and Cursor.
 
 <!-- mountaya-ai:tooling:end -->

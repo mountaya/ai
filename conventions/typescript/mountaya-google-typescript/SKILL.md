@@ -1,5 +1,5 @@
 ---
-name: google-typescript-best-practices
+name: mountaya-google-typescript
 description: Google's TypeScript Style Guide as Mountaya applies it, plus the four places Mountaya deliberately departs from it and why. Use when writing or reviewing any .ts/.tsx file, designing a published type or export, deciding between interface and type alias, reaching for a type assertion or `unknown`, or naming anything. SKIP for React render/performance concerns (use `vercel-react-best-practices`) and for component prop-API shape (use `vercel-composition-patterns`).
 license: Apache-2.0
 metadata:

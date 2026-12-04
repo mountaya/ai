@@ -176,6 +176,35 @@ printf 'not json' | bash "$DART" >/dev/null 2>&1
 rc=$?
 report 'malformed stdin exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)"
 
+echo
+echo "mountaya-core: brain-post-failure.sh"
+PF="$ROOT/plugins/mountaya-core/hooks/brain-post-failure.sh"
+PFBIN=$(mktemp -d)
+# A stand-in for Brain: it answers a failure it knows, says nothing otherwise, and records the
+# command it was handed.
+cat >"$PFBIN/entire-brain" <<FAKE
+#!/bin/sh
+for arg in "\$@"; do case "\$prev" in --command) printf '%s' "\$arg" >"$PFBIN/command" ;; esac; prev="\$arg"; done
+if grep -q 'known dead end'; then echo '[gotcha] this was tried and failed'; fi
+FAKE
+chmod +x "$PFBIN/entire-brain"
+pf() { PATH="$PFBIN:$PATH" bash "$PF" 2>/dev/null; }
+out=$(jq -cn '{tool_name:"Bash", tool_input:{command:"go test ./..."}, error:"line one\nknown dead end"}' | pf)
+report 'a failure Brain knows reaches Claude as PostToolUseFailure context' "$(printf '%s' "$out" | jq -e '.hookSpecificOutput.hookEventName == "PostToolUseFailure" and (.hookSpecificOutput.additionalContext | contains("[gotcha] this was tried and failed"))' >/dev/null 2>&1 && echo yes || echo no)" "$out"
+report 'and carries no decision' "$(printf '%s' "$out" | jq -e '.hookSpecificOutput | has("permissionDecision") | not' >/dev/null 2>&1 && [ "$(printf '%s' "$out" | jq -r '.decision // "none"')" = none ] && echo yes || echo no)" "$out"
+report 'Brain is handed the command that failed' "$([ "$(cat "$PFBIN/command" 2>/dev/null)" = 'go test ./...' ] && echo yes || echo no)" "$(cat "$PFBIN/command" 2>/dev/null)"
+out=$(jq -cn '{tool_name:"Read", tool_input:{file_path:"x"}, error:"no such file"}' | pf)
+report 'a failure Brain does not know says nothing' "$([ -z "$out" ] && echo yes || echo no)" "$out"
+out=$(jq -cn '{tool_name:"Bash", tool_input:{command:"x"}, error:"known dead end", is_interrupt:true}' | pf)
+report 'an interrupt says nothing' "$([ -z "$out" ] && echo yes || echo no)" "$out"
+out=$(jq -cn '{tool_name:"Bash", tool_input:{command:"x"}, error:"known dead end"}' | PATH=/usr/bin:/bin bash "$PF" 2>/dev/null)
+rc=$?
+report 'without the Entire CLI it says nothing and exits 0' "$([ -z "$out" ] && [ $rc -eq 0 ] && echo yes || echo no)" "$out"
+printf 'not json' | pf >/dev/null
+rc=$?
+report 'malformed stdin exits 0' "$([ $rc -eq 0 ] && echo yes || echo no)"
+rm -rf "$PFBIN"
+
 # The banner writes to stderr only: anything on stdout would be injected into
 # the conversation as context on every session start.
 echo
@@ -2086,22 +2115,119 @@ report 'off macOS Xcode is not asked for' "$(printf '%s' "$out" | grep -qx '<; n
 rm -rf "$UK"
 
 echo
+echo "apply.mjs: conventions, settings and the skills a repository holds"
+CV="$SCRATCH/conventions/repo"
+mkdir -p "$CV/.agents"
+git init -q -b main "$CV"
+printf '{ "plugins": [], "conventions": ["typescript"], "mcp": [], "permissions": { "deny": [], "allow": [] } }\n' >"$CV/.agents/manifest.json"
+printf 'min_version = "%s"\n\n[tasks.ci]\nrun = "true"\n' "$MISE_MIN" >"$CV/mise.toml"
+printf '# conventions\n' >"$CV/AGENTS.md"
+cv_manifest() { jq "$1" "$CV/.agents/manifest.json" >"$SCRATCH/cv.json" && mv "$SCRATCH/cv.json" "$CV/.agents/manifest.json"; }
+cv_render() { node "$ROOT/scripts/apply.mjs" "$CV" 2>&1; }
+cv_render >/dev/null
+TSC="$CV/.agents/skills/mountaya-typescript-conventions"
+SRC="$ROOT/conventions/typescript/mountaya-typescript-conventions/SKILL.md"
+report 'a language the manifest names is copied into .agents/skills, frontmatter first' "$([ "$(head -2 "$TSC/SKILL.md" 2>/dev/null)" = "$(head -2 "$SRC")" ] && grep -qF '<!-- Rendered from mountaya/ai, conventions/typescript/mountaya-typescript-conventions/. Edit it there' "$TSC/SKILL.md" && echo yes || echo no)" "$(head -5 "$TSC/SKILL.md" 2>&1)"
+report 'every file of the skill comes along, as its source holds it' "$(cmp -s "$ROOT/conventions/typescript/mountaya-google-typescript/reference.md" "$CV/.agents/skills/mountaya-google-typescript/reference.md" && echo yes || echo no)"
+report 'and is linked for Claude Code' "$([ "$(readlink "$CV/.claude/skills/mountaya-typescript-conventions")" = '../../.agents/skills/mountaya-typescript-conventions' ] && echo yes || echo no)" "$(ls -la "$CV/.claude/skills" 2>&1)"
+report 'AGENTS.md says the copies are rendered, and where to change them' "$(grep -qF '`mountaya-google-typescript`, `mountaya-typescript-conventions` are rendered from mountaya/ai'"'"'s `conventions/`: change them there, never here.' "$CV/AGENTS.md" && echo yes || echo no)" "$(cat "$CV/AGENTS.md")"
+report '.agents/README.md lists them as rendered, not as its own' "$(grep -qF -- '- **Rendered skills**' "$CV/.agents/README.md" && grep -qF -- '- **Own skills**, written for this repository: none.' "$CV/.agents/README.md" && echo yes || echo no)" "$(cat "$CV/.agents/README.md")"
+printf 'edited by hand\n' >>"$TSC/SKILL.md"
+printf 'stray\n' >"$TSC/stray.md"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$CV" 2>&1)
+report '--check reports a copy edited by hand, and a file its source does not have' "$(printf '%s' "$out" | grep -qF 'drift: repo/.agents/skills/mountaya-typescript-conventions/SKILL.md' && printf '%s' "$out" | grep -qF 'drift: repo/.agents/skills/mountaya-typescript-conventions/stray.md (must not exist)' && echo yes || echo no)" "$out"
+cv_render >/dev/null
+report 'a render puts the copy back and removes the stray file' "$(! grep -q 'edited by hand' "$TSC/SKILL.md" && [ ! -e "$TSC/stray.md" ] && echo yes || echo no)"
+cv_manifest '.conventions = ["swift"]'
+cv_render >/dev/null
+report 'a language the manifest stops naming leaves, links and all' "$([ ! -e "$TSC" ] && [ ! -e "$CV/.agents/skills/mountaya-google-typescript" ] && [ ! -L "$CV/.claude/skills/mountaya-typescript-conventions" ] && [ -e "$CV/.agents/skills/mountaya-swift-conventions/SKILL.md" ] && echo yes || echo no)" "$(ls "$CV/.agents/skills" "$CV/.claude/skills" 2>&1)"
+cv_manifest '.conventions = ["cobol"]'
+out=$(cv_render)
+report 'a language ai/conventions does not hold is refused' "$(printf '%s' "$out" | grep -qF 'conventions names "cobol", which ai/conventions does not hold' && echo yes || echo no)" "$out"
+cv_manifest '.conventions = ["typescript"] | .plugins = ["mountaya-swift"]'
+out=$(cv_render)
+report 'a retired language plugin is refused, naming the conventions entry that replaced it' "$(printf '%s' "$out" | grep -qF 'manifest plugin "mountaya-swift" was retired: its skills are rendered into the repository now, so name "swift" in "conventions" instead' && echo yes || echo no)" "$out"
+cv_manifest '.plugins = ["mountaya-nonesuch"]'
+out=$(cv_render)
+report 'a plugin ai/plugins does not hold is refused' "$(printf '%s' "$out" | grep -qF 'manifest plugin "mountaya-nonesuch" is not in ai/plugins/' && echo yes || echo no)" "$out"
+cv_manifest '.plugins = []'
+cv_render >/dev/null
+
+# Settings: the compaction window, and Brain's hooks where they are missing.
+SET="$CV/.claude/settings.json"
+report 'settings carry the baseline'"'"'s compaction window' "$([ "$(jq -r .autoCompactWindow "$SET")" = "$(jq -r .claude.autoCompactWindow "$ROOT/workspace/baseline.json")" ] && echo yes || echo no)" "$(cat "$SET")"
+brain_pre_edit() { jq '[.hooks.PreToolUse[]? | .hooks[] | select(.command | contains("hook pre-edit"))] | length' "$SET"; }
+report 'Brain'"'"'s pre-edit hook is added where it is missing' "$([ "$(brain_pre_edit)" = 1 ] && jq -e '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit")' "$SET" >/dev/null && echo yes || echo no)" "$(cat "$SET")"
+cv_render >/dev/null
+report 'and never twice' "$([ "$(brain_pre_edit)" = 1 ] && echo yes || echo no)" "$(cat "$SET")"
+jq '.hooks.PreToolUse = [{matcher: "Edit|Write", hooks: [{type: "command", command: "entire brain hook pre-edit --claude-hook"}]}, {matcher: "Bash", hooks: [{type: "command", command: "echo mine"}]}]' "$SET" >"$SCRATCH/cv-settings.json" && mv "$SCRATCH/cv-settings.json" "$SET"
+cv_render >/dev/null
+report 'one Brain wrote itself is Brain'"'"'s, and left as found beside the repository'"'"'s own' "$([ "$(brain_pre_edit)" = 1 ] && jq -e '.hooks.PreToolUse[0].matcher == "Edit|Write" and .hooks.PreToolUse[1].hooks[0].command == "echo mine"' "$SET" >/dev/null && echo yes || echo no)" "$(cat "$SET")"
+
+# Links the manifest no longer names, and the warnings of a repository's own skills.
+mkdir -p "$CV/.agents/skills/widgets" "$CV/.agents/skills/mountaya-gizmos"
+ln -s ../../../elsewhere/old-skill "$CV/.agents/skills/old-skill"
+printf -- '---\nname: widgets\ndescription: Widgets. Use when testing.\n---\n' >"$CV/.agents/skills/widgets/SKILL.md"
+{ printf -- '---\nname: mountaya-gizmos\ndescription: Gizmos. Use when testing.\n---\n'; seq 1 520; } >"$CV/.agents/skills/mountaya-gizmos/SKILL.md"
+printf '\nRead the `gizmos` skill first.\n\nThe deploy runs the `gizmos` image.\n' >>"$CV/AGENTS.md"
+out=$(cv_render)
+report 'a link the manifest no longer names is removed, and a real skill folder is not' "$([ ! -L "$CV/.agents/skills/old-skill" ] && [ -d "$CV/.agents/skills/widgets" ] && echo yes || echo no)" "$(ls -la "$CV/.agents/skills")"
+report 'an own skill without the prefix is a warning, not an error' "$(printf '%s' "$out" | grep -qF 'warning: repo/.agents/skills/widgets: a skill this repository writes is named mountaya-<name>' && ! printf '%s' "$out" | grep -q '^error: .*widgets' && echo yes || echo no)" "$out"
+report 'so is a SKILL.md over 500 lines' "$(printf '%s' "$out" | grep -qF 'warning: repo/.agents/skills/mountaya-gizmos/SKILL.md is 525 lines' && echo yes || echo no)" "$out"
+report 'so is prose naming a renamed skill by its old name' "$(printf '%s' "$out" | grep -qF 'names the skill `gizmos`, which is `mountaya-gizmos` now' && echo yes || echo no)" "$out"
+report 'but a one-word name on a line that is not about a skill is an image or a command, not the skill' "$([ "$(printf '%s' "$out" | grep -cF 'names the skill `gizmos`')" = 1 ] && echo yes || echo no)" "$out"
+report 'so is a missing REVIEW.md' "$(printf '%s' "$out" | grep -qF 'warning: repo/REVIEW.md is missing' && echo yes || echo no)" "$out"
+cv_manifest '. + {skillPrefix: "acme-"}'
+mv "$CV/.agents/skills/widgets" "$CV/.agents/skills/acme-widgets"
+sed -i.bak 's/^name: widgets$/name: acme-widgets/' "$CV/.agents/skills/acme-widgets/SKILL.md" && rm -f "$CV/.agents/skills/acme-widgets/SKILL.md.bak"
+printf '# Review\n' >"$CV/REVIEW.md"
+out=$(cv_render)
+report 'a repository'"'"'s own skillPrefix is its prefix' "$(! printf '%s' "$out" | grep -q 'acme-widgets: a skill this repository writes' && printf '%s' "$out" | grep -qF 'warning: repo/.agents/skills/mountaya-gizmos: a skill this repository writes is named acme-<name>' && ! printf '%s' "$out" | grep -q 'REVIEW.md is missing' && echo yes || echo no)" "$out"
+
+# What every agent is told, and where.
+report 'AGENTS.md keeps the tooling short: no install table, the conventions installed for no one' "$(! grep -qF '| Tool | What it does here |' "$CV/AGENTS.md" && ! grep -qF 'npx skills add' "$CV/AGENTS.md" && ! grep -qF 'graph-first' "$CV/AGENTS.md" && echo yes || echo no)" "$(cat "$CV/AGENTS.md")"
+report 'CONTRIBUTING.md holds the tools table' "$(grep -qF '| Tool | What it does here | Install | Without it |' "$CV/CONTRIBUTING.md" && grep -qF '| `entire` (required) |' "$CV/CONTRIBUTING.md" && echo yes || echo no)" "$(cat "$CV/CONTRIBUTING.md")"
+report 'and says Codex and Cursor read the skills and Entire'"'"'s hooks from the repository' "$(grep -qF '| Codex | `AGENTS.md`; skills under `.agents/skills/`; Entire'"'"'s hooks in `.codex/hooks.json`' "$CV/CONTRIBUTING.md" && grep -qF '| Cursor | `AGENTS.md`; skills under `.agents/skills/`; Entire'"'"'s hooks in `.cursor/hooks.json`' "$CV/CONTRIBUTING.md" && echo yes || echo no)" "$(cat "$CV/CONTRIBUTING.md")"
+block_bytes=$(sed -n '/mountaya-ai:tooling:begin/,/mountaya-ai:tooling:end/p' "$CV/AGENTS.md" | wc -c | tr -d ' ')
+report 'the tooling block stays under 5 KB' "$([ "$block_bytes" -lt 5120 ] && echo yes || echo no)" "$block_bytes bytes"
+report 'and keeps the marker that tells Brain the agents know of it' "$(grep -qF '<!-- entire-agent:begin -->' "$CV/AGENTS.md" && grep -qF '<!-- entire-agent:end -->' "$CV/AGENTS.md" && echo yes || echo no)"
+
+echo
 echo "apply.mjs: a standalone repository keeps nothing of Entire"
 SA="$SCRATCH/standalone/helix.go"
 mkdir -p "$SA/.claude" "$SA/.entire"
 git init -q -b main "$SA"
 printf '{"enabled": true}\n' >"$SA/.entire/settings.json"
 printf '#!/bin/sh\n# Entire CLI hooks\n' >"$SA/.git/hooks/post-commit"
-printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"entire hooks claude-code stop"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo mine"}]}]}}\n' >"$SA/.claude/settings.local.json"
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"entire hooks claude-code stop"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo mine"}]},{"matcher":"Edit|Write","hooks":[{"type":"command","command":"entire brain hook pre-edit --claude-hook"}]}]}}\n' >"$SA/.claude/settings.local.json"
 node "$ROOT/scripts/apply.mjs" "$SA" >/dev/null 2>&1
 LOCAL="$SA/.claude/settings.local.json"
-report 'the overlay loses Entire'"'"'s hooks and keeps the others' "$(jq -e '.hooks | has("Stop") | not' "$LOCAL" >/dev/null && jq -e '.hooks.PreToolUse[0].hooks[0].command == "echo mine"' "$LOCAL" >/dev/null && echo yes || echo no)" "$(cat "$LOCAL")"
+report 'the overlay loses Entire'"'"'s hooks, Brain'"'"'s too, and keeps the others' "$(jq -e '.hooks | has("Stop") | not' "$LOCAL" >/dev/null && jq -e '(.hooks.PreToolUse | length) == 1 and .hooks.PreToolUse[0].hooks[0].command == "echo mine"' "$LOCAL" >/dev/null && echo yes || echo no)" "$(cat "$LOCAL")"
 report 'and enables neither Entire'"'"'s plugin nor its marketplace' "$(jq -e '(.enabledPlugins | keys | map(select(endswith("@entire-skills"))) | length) == 0 and ((.extraKnownMarketplaces // {}) | has("entire-skills") | not)' "$LOCAL" >/dev/null && echo yes || echo no)" "$(cat "$LOCAL")"
 out=$(node "$ROOT/scripts/apply.mjs" --check "$SA" 2>&1)
 report '--check names what of Entire remains, and the uninstall' "$(printf '%s' "$out" | grep -q 'Entire is never used in a standalone repository, and .entire/, its git hooks remain: run `entire disable --uninstall --force`' && echo yes || echo no)" "$out"
 rm -rf "$SA/.entire" "$SA/.git/hooks/post-commit"
 out=$(node "$ROOT/scripts/apply.mjs" --check "$SA" 2>&1)
 report 'without it, nothing about Entire is asked, least of all to enable it' "$(printf '%s' "$out" | grep -qi 'entire' && echo no || echo yes)" "$out"
+
+echo
+echo "apply.mjs: a standalone repository names nothing its contributors do not have"
+SAW="$SCRATCH/standalone-leak"
+SL="$SAW/helix.go"
+mkdir -p "$SL/.agents/skills/own" "$SL/docs/api/responses" "$SL/docs/api/schemas" "$SAW/platform/.git" "$SAW/schemas/.git"
+git init -q -b main "$SL"
+printf -- '---\nname: own\n---\n' >"$SL/.agents/skills/own/SKILL.md"
+printf '# Contributing\n' >"$SL/CONTRIBUTING.md"
+printf 'package lib\n\n// Bounded as ../platform/backend bounds it.\n' >"$SL/lib.go"
+printf '$ref: ../schemas/error.yaml\n' >"$SL/docs/api/responses/400.yaml"
+: >"$SL/docs/api/schemas/error.yaml"
+printf 'Rendered by apply.mjs.\n' >"$SL/docs/notes.md"
+node "$ROOT/scripts/apply.mjs" "$SL" >/dev/null 2>&1
+report 'its agent table says Cursor reads the skills too, as Codex does' "$(grep -qF '| Cursor | `AGENTS.md`, `.agents/skills/` |' "$SL/CONTRIBUTING.md" && grep -qF '| Codex | `AGENTS.md`, `.agents/skills/` |' "$SL/CONTRIBUTING.md" && echo yes || echo no)" "$(cat "$SL/CONTRIBUTING.md")"
+out=$(node "$ROOT/scripts/apply.mjs" --check "$SL" 2>&1)
+report 'a path into a checkout beside it is flagged, in its code as much as its agent setup' "$(printf '%s' "$out" | grep -qF 'lib.go:3 names ../platform/backend, a checkout beside this repository' && echo yes || echo no)" "$out"
+report 'and so is a mention of the tooling, wherever it is' "$(printf '%s' "$out" | grep -qF "docs/notes.md:1 refers to Mountaya's own tooling" && echo yes || echo no)" "$out"
+report 'a relative path that stays inside it is its own, though a checkout beside it bears the name' "$(printf '%s' "$out" | grep -qF '400.yaml' && echo no || echo yes)" "$out"
 
 echo
 echo ".agents/siblings impact and gate: what the work checked out beside a repository reaches"

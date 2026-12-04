@@ -1,5 +1,5 @@
 ---
-name: typescript-conventions
+name: mountaya-typescript-conventions
 description: >-
   The TypeScript conventions every Mountaya repository shares: Google style with one deviation
   (double quotes), Zod-first types, no `any`, named exports only, Vite+ never ESLint, and how
@@ -22,7 +22,7 @@ always-on there and silent everywhere else.
 Every tree here adopts the [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html):
 JSDoc for doc comments, `interface` for object types. **The one deviation from
 Google is double quotes** (below). For the full guide as Mountaya applies it,
-read the `google-typescript-best-practices` skill.
+read the `mountaya-google-typescript` skill.
 
 ## Comments: Google (JSDoc)
 

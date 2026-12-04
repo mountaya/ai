@@ -13,11 +13,13 @@
 //   node scripts/apply.mjs --check ...  write nothing, exit 1 on drift or a problem
 //
 // What it renders in a repository:
-//   .claude/settings.json   model, effort, marketplaces, plugins, enabled MCP servers and
-//                           permissions; hooks and any other key are left as found
+//   .claude/settings.json   model, effort, the compaction window, marketplaces, plugins, enabled
+//                           MCP servers and permissions; Brain's hooks where they are missing,
+//                           and every other hook and key left as found
 //   .mcp.json, .cursor/mcp.json, .codex/config.toml
 //   .claude/rules, .claude/skills/*   symlinks into .agents/
-//   .agents/skills/<name>   a symlink to a skill another repository owns (linkedSkills)
+//   .agents/skills/<name>   a symlink to a skill another repository owns (linkedSkills), or a
+//                           copy of a language's conventions from ai/conventions (conventions)
 //   AGENTS.md, CONTRIBUTING.md, .agents/README.md, .gitignore,
 //   .editorconfig, .gitattributes   their marked blocks
 //   CLAUDE.md               created as the import when missing
@@ -43,7 +45,8 @@
 // this repository and what is Mountaya's goes into a file a clone never receives,
 // `.claude/settings.local.json`. It lives on GitHub, so Entire is not used there at
 // all: no settings, no git hooks, no agent hooks, no plugin. Its committed files carry
-// neutral markers and are checked for any reference to Mountaya's tooling.
+// neutral markers and are checked, every one of them, for any reference to Mountaya's tooling
+// and any path into a checkout beside it.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -58,8 +61,10 @@ import {
   GITHUB_FORMER_ORG,
   GITHUB_ORG,
   HOOK_MARK,
+  RETIRED_PLUGINS,
   baseline,
   cloneCommand,
+  conventionCatalog,
   conventionSkills,
   entireEnableCommand,
   exists,
@@ -67,6 +72,7 @@ import {
   githubAddresses,
   hookInstalled,
   isGenerated,
+  isEntireCommand,
   isGitRepository,
   isStandalone,
   miseTasks,
@@ -127,6 +133,10 @@ const catalog = readJson(path.join(AI, "mcp/servers.json")).servers;
 const drift = [];
 const problems = [];
 const problem = (repo, message) => problems.push(`${path.basename(repo)}/${message}`);
+// What the standard asks of a repository but does not yet fail it for: printed, never an exit 1.
+// A check starts here while the repositories catch up, then moves to problems.
+const warnings = [];
+const warn = (repo, message) => warnings.push(`${path.basename(repo)}/${message}`);
 
 function emit(repo, relative, content) {
   const file = path.join(repo, relative);
@@ -251,6 +261,10 @@ function codexToml(list) {
 function pluginIds(manifest) {
   for (const name of manifest.plugins ?? []) {
     if (name.includes("@")) throw new Error(`manifest plugin "${name}": a plugin from another marketplace goes in "externalPlugins"`);
+    if (RETIRED_PLUGINS[name]) {
+      throw new Error(`manifest plugin "${name}" was retired: its skills are rendered into the repository now, so name "${RETIRED_PLUGINS[name]}" in "conventions" instead`);
+    }
+    if (!exists(path.join(AI, "plugins", name, ".claude-plugin/plugin.json"))) throw new Error(`manifest plugin "${name}" is not in ai/plugins/`);
   }
   return uniq([
     ...baseline.plugins,
@@ -290,7 +304,22 @@ function publicSettings(repo, manifest) {
   });
 }
 
-const isEntireHook = (entry) => (entry.hooks ?? []).some((hook) => (hook.command ?? "").includes("entire hooks"));
+const isEntireHook = (entry) => (entry.hooks ?? []).some((hook) => isEntireCommand(hook.command));
+
+// Brain's hooks for Claude Code, as `entire brain setup` wires them (baseline `entire.brainHooks`).
+// A repository whose Brain was set up before a hook existed lacks it, so each is added where no
+// hook of Brain's for the same moment is there yet. One that is there is Brain's, and left as found.
+function withBrainHooks(hooks) {
+  const next = { ...hooks };
+  for (const [event, entries] of Object.entries(baseline.entire.brainHooks.claude)) {
+    for (const entry of entries) {
+      const mark = entry.hooks[0].command.match(/hook [a-z-]+/)[0];
+      const present = (next[event] ?? []).some((current) => (current.hooks ?? []).some((hook) => (hook.command ?? "").includes(mark)));
+      if (!present) next[event] = [...(next[event] ?? []), entry];
+    }
+  }
+  return next;
+}
 
 function withoutEntireHooks(hooks) {
   if (!hooks) return undefined;
@@ -316,6 +345,7 @@ function settings(repo, manifest, list) {
     $schema: _schema,
     model: _model,
     effortLevel: _effort,
+    autoCompactWindow: _window,
     extraKnownMarketplaces: _marketplaces,
     enabledPlugins: _plugins,
     enabledMcpjsonServers: _mcp,
@@ -343,10 +373,12 @@ function settings(repo, manifest, list) {
     $schema: "https://json.schemastore.org/claude-code-settings.json",
     model: baseline.claude.model,
     effortLevel: baseline.claude.effortLevel,
+    ...(baseline.claude.autoCompactWindow ? { autoCompactWindow: baseline.claude.autoCompactWindow } : {}),
     ...(Object.keys(known).length > 0 ? { extraKnownMarketplaces: known } : {}),
     enabledPlugins: Object.fromEntries(plugins.map((id) => [id, true])),
     ...(enabled.length > 0 ? { enabledMcpjsonServers: enabled } : {}),
-    ...(hooks ? { hooks } : {}),
+    // Brain's hooks belong to a repository that records with Entire; a standalone one has none.
+    ...(standaloneRepo ? (hooks ? { hooks } : {}) : { hooks: withBrainHooks(hooks) }),
     permissions: {
       defaultMode: baseline.claude.defaultMode,
       ...(directories.length > 0 ? { additionalDirectories: directories } : {}),
@@ -404,11 +436,89 @@ function prune(repo, relative, prefix) {
 // the two can never disagree. The link is relative, so it resolves wherever the
 // two checkouts sit side by side.
 function linkedSkills(repo, manifest) {
-  for (const [name, target] of Object.entries(manifest.linkedSkills ?? {})) {
+  const wanted = manifest.linkedSkills ?? {};
+  for (const [name, target] of Object.entries(wanted)) {
     const relative = path.relative(path.join(repo, ".agents/skills"), path.resolve(repo, target));
     link(repo, `.agents/skills/${name}`, relative);
     if (!exists(path.join(repo, ".agents/skills", name, "SKILL.md"))) {
       problem(repo, `.agents/skills/${name} links to ${target}, which has no SKILL.md: check that repository out beside this one`);
+    }
+  }
+  // A link the manifest no longer names, such as one left by a skill renamed where it lives. Only
+  // links are taken out: a real folder here is a skill of this repository's own.
+  const skills = path.join(repo, ".agents/skills");
+  if (!exists(skills)) return;
+  for (const entry of fs.readdirSync(skills, { withFileTypes: true })) {
+    if (!entry.isSymbolicLink() || Object.hasOwn(wanted, entry.name)) continue;
+    if (CHECK) {
+      drift.push(`${path.basename(repo)}/.agents/skills/${entry.name} (a link the manifest no longer names)`);
+      continue;
+    }
+    fs.unlinkSync(path.join(skills, entry.name));
+    console.log(`  removed .agents/skills/${entry.name}, a link the manifest no longer names`);
+  }
+}
+
+// --- Conventions ---------------------------------------------------------------------
+
+// The files under a directory, relative to it, in a stable order.
+function filesUnder(dir) {
+  const walk = (current) =>
+    fs.readdirSync(current, { withFileTypes: true }).flatMap((entry) => {
+      const file = path.join(current, entry.name);
+      return entry.isDirectory() ? walk(file) : entry.isFile() ? [path.relative(dir, file)] : [];
+    });
+  return exists(dir) ? walk(dir).sort() : [];
+}
+
+function removeTree(repo, relative) {
+  const dir = path.join(repo, relative);
+  if (!exists(dir)) return;
+  if (CHECK) {
+    drift.push(`${path.basename(repo)}/${relative}/ (must not exist)`);
+    return;
+  }
+  fs.rmSync(dir, { recursive: true });
+  console.log(`  removed ${relative}/`);
+}
+
+// The line a rendered SKILL.md carries after its frontmatter, so whoever opens the copy knows
+// where to change it. Frontmatter must stay first: a loader reads the file from its first line.
+const renderedMark = (skill) => `<!-- Rendered from mountaya/ai, conventions/${skill.language}/${skill.name}/. Edit it there and run \`node ../ai/scripts/apply.mjs\`. -->`;
+
+function renderSkillFile(skill, relative) {
+  const text = fs.readFileSync(path.join(skill.dir, relative), "utf8");
+  if (relative !== "SKILL.md") return text;
+  const end = text.indexOf("\n---\n", 4);
+  if (!text.startsWith("---\n") || end < 0) throw new Error(`ai/conventions/${skill.language}/${skill.name}/SKILL.md has no frontmatter`);
+  const head = text.slice(0, end + 5);
+  return `${head}\n${renderedMark(skill)}\n${text.slice(end + 5).replace(/^\n/, "")}`;
+}
+
+// The language conventions a manifest names (`conventions`), copied from ai/conventions into
+// .agents/skills/, where Claude Code (through .claude/skills), Codex and Cursor all read them. A
+// copy, not a link: a public repository is cloned alone, by people with no ai beside it. A skill
+// of a language the manifest no longer names, and a file its source no longer has, are removed.
+function conventions(repo, manifest) {
+  const languages = manifest.conventions ?? [];
+  if (!Array.isArray(languages)) throw new Error('manifest "conventions" must be a list of languages, as ai/conventions names them');
+  const catalog = conventionCatalog();
+  const known = uniq(catalog.map((skill) => skill.language));
+  for (const language of languages) {
+    if (!known.includes(language)) problem(repo, `.agents/manifest.json: conventions names "${language}", which ai/conventions does not hold (${known.join(", ")})`);
+  }
+  if (isStandalone(repo) && languages.length > 0) problem(repo, "a standalone repository renders no conventions: they name Mountaya's tooling");
+  const wanted = isStandalone(repo) ? [] : conventionSkills(manifest);
+  for (const skill of catalog) {
+    const relative = `.agents/skills/${skill.name}`;
+    if (!wanted.some((one) => one.name === skill.name)) {
+      if (!fs.lstatSync(path.join(repo, relative), { throwIfNoEntry: false })?.isSymbolicLink()) removeTree(repo, relative);
+      continue;
+    }
+    const sources = filesUnder(skill.dir);
+    for (const file of sources) emit(repo, `${relative}/${file}`, renderSkillFile(skill, file));
+    for (const file of filesUnder(path.join(repo, relative))) {
+      if (!sources.includes(file)) remove(repo, `${relative}/${file}`);
     }
   }
 }
@@ -432,10 +542,32 @@ function frontmatter(text) {
   return match ? match[1] : null;
 }
 
+// The skills of a repository, by where each comes from: its own, rendered from ai's conventions,
+// vendored from a third party (skills-lock.json), or linked from a sibling (linkedSkills).
+function skillKinds(repo, manifest) {
+  const lock = path.join(repo, "skills-lock.json");
+  const vendored = exists(lock) ? Object.keys(readJson(lock).skills ?? {}).sort() : [];
+  const linked = Object.keys(manifest.linkedSkills ?? {}).sort();
+  const rendered = isStandalone(repo) ? [] : conventionSkills(manifest).map((skill) => skill.name);
+  const skills = path.join(repo, ".agents/skills");
+  const own = exists(skills)
+    ? fs
+        .readdirSync(skills)
+        .filter((name) => ![...vendored, ...linked, ...rendered].includes(name) && exists(path.join(skills, name, "SKILL.md")))
+        .sort()
+    : [];
+  return { own, rendered, vendored, linked };
+}
+
+// The prefix every skill a Mountaya repository writes itself carries, so a reader tells ours from
+// a vendored one at a glance. A repository may keep its own (`skillPrefix`); a standalone one has none.
+const skillPrefix = (repo, manifest) => (isStandalone(repo) ? null : (manifest.skillPrefix ?? "mountaya-"));
+const SKILL_LINES = 500;
+
 // What the loaders need from a rule or a skill, checked here because a mistake
 // in either fails silently: a rule with no `paths:` loads on every task, and a
 // skill whose name differs from its directory is not found by its name.
-function checkRulesAndSkills(repo) {
+function checkRulesAndSkills(repo, manifest) {
   const rules = path.join(repo, ".agents/rules");
   if (exists(rules)) {
     for (const name of fs.readdirSync(rules).filter((file) => file.endsWith(".md"))) {
@@ -444,26 +576,36 @@ function checkRulesAndSkills(repo) {
     }
   }
   const skills = path.join(repo, ".agents/skills");
-  const lock = path.join(repo, "skills-lock.json");
-  const vendored = exists(lock) ? Object.keys(readJson(lock).skills ?? {}) : [];
-  for (const name of vendored) {
+  const kinds = skillKinds(repo, manifest);
+  for (const name of kinds.vendored) {
     if (!exists(path.join(skills, name, "SKILL.md"))) problem(repo, `skills-lock.json pins "${name}", which is not in .agents/skills/`);
   }
-  if (!exists(skills)) return;
-  for (const name of fs.readdirSync(skills)) {
-    const file = path.join(skills, name, "SKILL.md");
-    if (!exists(file)) continue;
-    const head = frontmatter(fs.readFileSync(file, "utf8"));
-    const declared = head && /^name:\s*["']?([\w-]+)/m.exec(head)?.[1];
-    if (declared !== name) problem(repo, `.agents/skills/${name}/SKILL.md declares name "${declared ?? ""}": it must equal its directory`);
-    if (!head || !/^description:/m.test(head)) problem(repo, `.agents/skills/${name}/SKILL.md has no description, so no agent can tell when to use it`);
+  if (exists(skills)) {
+    for (const name of fs.readdirSync(skills)) {
+      const file = path.join(skills, name, "SKILL.md");
+      if (!exists(file)) continue;
+      const text = fs.readFileSync(file, "utf8");
+      const head = frontmatter(text);
+      const declared = head && /^name:\s*["']?([\w-]+)/m.exec(head)?.[1];
+      if (declared !== name) problem(repo, `.agents/skills/${name}/SKILL.md declares name "${declared ?? ""}": it must equal its directory`);
+      if (!head || !/^description:/m.test(head)) problem(repo, `.agents/skills/${name}/SKILL.md has no description, so no agent can tell when to use it`);
+    }
+  }
+  const prefix = skillPrefix(repo, manifest);
+  for (const name of kinds.own) {
+    if (prefix && !name.startsWith(prefix)) warn(repo, `.agents/skills/${name}: a skill this repository writes is named ${prefix}<name>, so it reads as ours beside a vendored one`);
+    const lines = fs.readFileSync(path.join(skills, name, "SKILL.md"), "utf8").split("\n").length;
+    if (lines > SKILL_LINES) warn(repo, `.agents/skills/${name}/SKILL.md is ${lines} lines: keep it under ${SKILL_LINES} and move the detail into references/ beside it`);
+  }
+  if (!isStandalone(repo) && !exists(path.join(repo, "REVIEW.md"))) {
+    warn(repo, "REVIEW.md is missing: a reviewer reads it for what a failure looks like in this repository");
   }
 }
 
 // Prose that sends a reader to `.claude/rules/x.md` keeps working through the
 // symlink in Claude Code and nowhere else. The path every agent can read is the
 // one under `.agents/`.
-function checkPaths(repo) {
+function checkPaths(repo, manifest) {
   for (const name of ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md"]) {
     const file = path.join(repo, name);
     if (!exists(file)) continue;
@@ -475,6 +617,42 @@ function checkPaths(repo) {
         }
         if (/\.claude\/(rules|skills)\/[\w-]/.test(line)) {
           problem(repo, `${name}:${index + 1} points into .claude/rules or .claude/skills: name the file under .agents/ instead`);
+        }
+      });
+  }
+  checkSkillNames(repo, manifest);
+}
+
+// A skill renamed to carry its prefix is still sent for by its old name wherever prose says
+// `old-name`, and an agent told to read a skill that does not exist reads none. The old names are
+// the repository's own skills without their prefix, so nothing here lists them.
+function checkSkillNames(repo, manifest) {
+  const prefix = skillPrefix(repo, manifest);
+  if (!prefix) return;
+  const kinds = skillKinds(repo, manifest);
+  const current = new Set([...kinds.own, ...kinds.rendered, ...kinds.vendored, ...kinds.linked]);
+  const old = [...kinds.own, ...kinds.rendered]
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => ({ name, former: name.slice(prefix.length) }))
+    .filter(({ former }) => former && !current.has(former));
+  if (old.length === 0) return;
+  const markdown = (dir) => filesUnder(path.join(repo, dir)).filter((file) => file.endsWith(".md")).map((file) => path.join(dir, file));
+  const files = [
+    ...["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "README.md", "REVIEW.md"].filter((name) => exists(path.join(repo, name))),
+    ...markdown(".agents/rules"),
+    ...markdown(".claude/agents"),
+    ...kinds.own.flatMap((name) => markdown(`.agents/skills/${name}`)),
+  ];
+  // A one-word former name (`migrate`, `build`) is also an image, a command or a task, so it is
+  // read as the skill only on a line that says "skill"; a hyphenated one is the skill wherever it is.
+  const namesSkill = (line, former) =>
+    line.includes(`\`${former}\``) && (former.includes("-") || /\bskills?\b/i.test(line));
+  for (const relative of files) {
+    fs.readFileSync(path.join(repo, relative), "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        for (const { name, former } of old) {
+          if (namesSkill(line, former)) warn(repo, `${relative}:${index + 1} names the skill \`${former}\`, which is \`${name}\` now`);
         }
       });
   }
@@ -503,23 +681,22 @@ function replaceBlock(repo, relative, current, block, begin, end, { prepend = fa
 
 function toolingBlock(repo, manifest, list) {
   const cell = (text) => text.replaceAll("|", "\\|");
+  const required = baseline.tools.filter((tool) => tool.required).map((tool) => `\`${tool.name}\``);
+  const rendered = conventionSkills(manifest).map((skill) => `\`${skill.name}\``);
   const lines = [
     BEGIN,
     `<!-- ${GENERATED} -->`,
     "",
     "## Agent tooling",
     "",
-    `${baseline.tools.filter((tool) => tool.required).map((tool) => `\`${tool.name}\``).join(" and ")} are required. Every other tool here is optional, and nothing in the repository fails without it.`,
+    `${required.join(" and ")} are required; \`CONTRIBUTING.md\` says how to install them and what else helps. \`sh .agents/setup --check\` reports what is missing (running it without \`--check\` is the person's).`,
     "",
-    "| Tool | What it does here | Install | Without it |",
-    "| --- | --- | --- | --- |",
-    ...baseline.tools.map((tool) => `| \`${tool.name}\`${tool.required ? " (required)" : ""} | ${cell(tool.purpose)} | ${cell(tool.install)} | ${cell(tool.without)} |`),
-    "",
-    "`sh .agents/setup` installs or updates everything this table names, and checks the rest. It is the person's to run; an agent runs it with `--check` only, to report what is missing.",
-    "",
-    "### Code structure",
-    "",
-    "Ask Entire Graph before searching by hand: `entire graph query --profile full \"<the task in one sentence>\"` finds the code for a task, and `entire graph impact --symbol <name>` shows what a change to a symbol reaches. `entire graph agent-guide` is the reference for the installed version; the `graph-first` skill says when to use which.",
+    ...(hasSkills(repo) || rendered.length > 0
+      ? [
+          `- **Skills** are in \`.agents/skills/\`, where Codex and Cursor read them and Claude Code reads them through \`.claude/skills/\`.${rendered.length > 0 ? ` ${rendered.join(", ")} ${rendered.length > 1 ? "are" : "is"} rendered from mountaya/ai's \`conventions/\`: change ${rendered.length > 1 ? "them" : "it"} there, never here.` : ""}`,
+        ]
+      : []),
+    "- **Code structure:** `entire graph query --profile full \"<the task in one sentence>\"` finds the code for a task, and `entire graph impact --symbol <name>` shows what a change to a symbol reaches, before you search by hand.",
     "",
   ];
   if (list.length > 0) {
@@ -555,8 +732,8 @@ function toolingBlock(repo, manifest, list) {
     ...((manifest.siblings ?? []).length > 0
       ? [
           manifest.runner === "none"
-            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one. It then records in `siblings.lock` the commit of each sibling whose HEAD moved forward and stages it; it stops on a sibling behind or diverged from its pin, keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose pin no remote branch holds. `sh .agents/siblings status` shows each pin beside its sibling's HEAD, `sh .agents/siblings check` checks that the lock names exactly the manifest's siblings, and `sh .agents/siblings at-pins`, which a release runs before it tags, stops unless every sibling is checked out, clean and at its pin."
-            : "- CI builds against the sibling commits `siblings.lock` pins, fetched as the bundles each sibling's own CI publishes on every push. Pre-commit stops while any sibling checked out beside this one has uncommitted or untracked files or a HEAD no remote branch holds, naming each one and what to do. It then pins each sibling whose HEAD moved forward and stages the lock, so a commit pins the sibling commits it was tested against: it stops on a HEAD behind or diverged from its pin, it keeps the pins of a commit that changes the lock itself or concludes a merge, and `SIBLINGS_ALLOW_DRIFT=<name>` leaves a pin where it is, never past uncommitted or unpushed work. Pre-push stops a push whose commit carries no lock, which CI's checkout stops on, or whose pin no remote branch holds or its sibling's CI never ran on, so no bundle of it exists. `sh .agents/siblings status` shows each pin beside its sibling's HEAD and CI run, `sh .agents/siblings pin` moves pins by hand, and `sh .agents/siblings at-pins`, which a release runs before it tags, stops unless every sibling is checked out, clean and at its pin.",
+            ? "- The gate reads each sibling as it is checked out beside this one, and nothing checks one out at a pin. Pre-commit records each sibling's commit in `siblings.lock`, and stops while a sibling has uncommitted work or a HEAD no remote branch holds; `CONTRIBUTING.md` says the rest, and `sh .agents/siblings status` shows the pins."
+            : "- CI builds against the sibling commits `siblings.lock` pins. Pre-commit pins each sibling whose HEAD moved forward, and stops while a sibling has uncommitted work or a HEAD no remote branch holds, so a sibling's change is pushed before the commit that needs it; `CONTRIBUTING.md` says the rest, and `sh .agents/siblings status` shows the pins.",
         ]
       : []),
     ...(publishesBundles(repo) ? ["- Every push publishes its commit as a git bundle, which the repositories that read this one fetch in CI (`sh .agents/siblings publish`, in CI only)."] : []),
@@ -573,28 +750,8 @@ function toolingBlock(repo, manifest, list) {
     "- Entire's repository, trail, login and setup commands are the person's too: suggest them, never run them.",
     "",
   );
-  const plugins = pluginIds(manifest).map((id) => `\`${id}\``).join(", ");
-  const skills = conventionSkills(manifest);
   lines.push(
-    "### Shared conventions",
-    "",
-    `Claude Code: model \`${baseline.claude.model}\`, effort \`${baseline.claude.effortLevel}\`, plugins ${plugins}, all set in \`.claude/settings.json\`.`,
-    "",
-  );
-  if (skills.length > 0) {
-    lines.push(
-      repo === AI
-        ? "Any other agent: the same conventions are plain skills in this repository:"
-        : `Any other agent: the same conventions are plain skills in the \`mountaya/ai\` repository (${readerAddress("ai")}), installed for your user (\`-g\`) rather than into this repository. \`sh .agents/setup\` does it for Codex and Cursor; by hand, from a checkout beside this one:`,
-      "",
-      "```bash",
-      `npx skills add ${repo === AI ? "." : "../ai"} -g ${skills.map((skill) => `--skill ${skill}`).join(" ")}`,
-      "```",
-      "",
-    );
-  }
-  lines.push(
-    "Entire's own skills (search, explain, recall, review, address-findings and the rest) come with `entire@entire-skills` in Claude Code. Any other agent installs them with `npx skills add https://github.com/entireio/skills -g --all`.",
+    `Claude Code runs \`${baseline.claude.model}\` at effort \`${baseline.claude.effortLevel}\` with the plugins ${pluginIds(manifest).map((id) => `\`${id}\``).join(", ")}, all set in \`.claude/settings.json\`. Entire's own skills (search, recall, explain, review, address-findings) come with \`entire@entire-skills\` there, and \`.agents/setup\` installs them for Codex and Cursor.`,
     "",
     END,
   );
@@ -602,8 +759,8 @@ function toolingBlock(repo, manifest, list) {
 }
 
 // `entire brain setup` and `entire graph setup` write their own agent guide into
-// AGENTS.md and CLAUDE.md between these markers. The tooling block and the
-// graph-first skill already say what it says, and two guides that each tell an
+// AGENTS.md and CLAUDE.md between these markers. The tooling block already
+// says what it says, and two guides that each tell an
 // agent to ask them first produce an agent that follows neither, so the block is
 // taken out again. The tooling block's own memory section stands between the same
 // markers, which is what tells Brain the repository's agents know of it; it is
@@ -662,7 +819,7 @@ function standaloneContributingBlock(repo) {
     "| --- | --- |",
     `| Claude Code | \`CLAUDE.md\`, which imports \`AGENTS.md\`${skills ? "; skills under `.claude/skills/`" : ""} |`,
     `| Codex | \`AGENTS.md\`${skills ? ", `.agents/skills/`" : ""} |`,
-    "| Cursor | `AGENTS.md` |",
+    `| Cursor | \`AGENTS.md\`${skills ? ", `.agents/skills/`" : ""} |`,
     "| Any other | `AGENTS.md` and `.agents/` |",
     "",
     "Nothing else is needed: no plugin, no MCP server, no account. Personal agent settings go in `.claude/settings.local.json`, which is never committed.",
@@ -693,11 +850,11 @@ function contributingBlock(repo, manifest, list) {
     "| Agent | What it picks up from this repository |",
     "| --- | --- |",
     "| Claude Code | `CLAUDE.md`, which imports `AGENTS.md`; `.claude/settings.json` (model, permissions, plugins, MCP servers); rules and skills under `.claude/` |",
-    `| Codex | \`AGENTS.md\`, \`.agents/skills/\`${shared ? ", \`.codex/config.toml\`" : ""} |`,
-    `| Cursor | \`AGENTS.md\`${shared ? ", \`.cursor/mcp.json\`" : ""} |`,
+    `| Codex | \`AGENTS.md\`; skills under \`.agents/skills/\`; Entire's hooks in \`.codex/hooks.json\`${shared ? "; MCP servers in \`.codex/config.toml\`" : ""} |`,
+    `| Cursor | \`AGENTS.md\`; skills under \`.agents/skills/\`; Entire's hooks in \`.cursor/hooks.json\`${shared ? "; MCP servers in \`.cursor/mcp.json\`" : ""} |`,
     "| Any other | `AGENTS.md` and `.agents/` |",
     "",
-    "**Getting the code.** Every Mountaya repository lives on Entire. Install the Entire CLI and log in once per machine, clone this repository, and let `.agents/setup` do the rest. It clones what this repository builds against beside it, `mountaya/ai` included, installs the git hooks, turns Entire's recording on for every agent, gives your agents the shared conventions, sets Brain up and installs the toolchain. It asks before each step and does only what is missing, so it is also what to run to update; `--check` reports without changing anything.",
+    "**Getting the code.** Every Mountaya repository lives on Entire. Install the Entire CLI and log in once per machine, clone this repository, and let `.agents/setup` do the rest. It clones what this repository builds against beside it, `mountaya/ai` included, installs the git hooks, turns Entire's recording on for every agent, gives Codex and Cursor Entire's skills, sets Brain up and installs the toolchain. It asks before each step and does only what is missing, so it is also what to run to update; `--check` reports without changing anything.",
     "",
   ];
   const name = path.basename(repo);
@@ -709,6 +866,14 @@ function contributingBlock(repo, manifest, list) {
     cloneCommand(name),
     `cd ${name} && sh .agents/setup`,
     "```",
+    "",
+    `**Tools.** ${baseline.tools.filter((tool) => tool.required).map((tool) => `\`${tool.name}\``).join(" and ")} are required. Every other tool here is optional, and nothing in the repository fails without it.`,
+    "",
+    "| Tool | What it does here | Install | Without it |",
+    "| --- | --- | --- | --- |",
+    ...baseline.tools.map((tool) => `| \`${tool.name}\`${tool.required ? " (required)" : ""} | ${tool.purpose.replaceAll("|", "\\|")} | ${tool.install.replaceAll("|", "\\|")} | ${tool.without.replaceAll("|", "\\|")} |`),
+    "",
+    "`entire brain setup` without `--no-backfill --no-daemon` installs a background service and spends model tokens distilling past sessions: choose that deliberately. `entire brain workspace watch mountaya` keeps every brain of the workspace fresh and spends none.",
     "",
   );
   const part = partialCi(manifest);
@@ -800,13 +965,8 @@ function contributingFile(repo, manifest, list) {
 }
 
 function agentsDirBlock(repo, manifest) {
-  const lock = path.join(repo, "skills-lock.json");
-  const vendored = exists(lock) ? Object.keys(readJson(lock).skills ?? {}).sort() : [];
-  const linked = Object.keys(manifest.linkedSkills ?? {}).sort();
+  const { own, rendered, vendored, linked } = skillKinds(repo, manifest);
   const skills = path.join(repo, ".agents/skills");
-  const own = exists(skills)
-    ? fs.readdirSync(skills).filter((name) => !vendored.includes(name) && !linked.includes(name) && exists(path.join(skills, name, "SKILL.md"))).sort()
-    : [];
   const list = (names) => (names.length > 0 ? names.map((name) => `\`${name}\``).join(", ") : "none");
   const standaloneRepo = isStandalone(repo);
   const [begin, end] = standaloneRepo ? markers(repo, "agents-dir") : [AGENTS_DIR_BEGIN, AGENTS_DIR_END];
@@ -838,9 +998,12 @@ function agentsDirBlock(repo, manifest) {
     ...(exists(path.join(repo, ".agents/rules"))
       ? ["| `rules/` | Rules that apply to some paths, each naming them in its `paths:` frontmatter. Linked into `.claude/rules`. |"]
       : []),
-    ...(exists(skills) ? ["| `skills/` | Skills, linked one by one into `.claude/skills/`. |"] : []),
+    ...(exists(skills) ? ["| `skills/` | Skills, read here by Codex and Cursor and linked one by one into `.claude/skills/` for Claude Code. |"] : []),
     "",
     `- **Own skills**, written for this repository: ${list(own)}.`,
+    ...(standaloneRepo || rendered.length === 0
+      ? []
+      : [`- **Rendered skills**, the language conventions every Mountaya repository shares, copied from \`conventions/\` in mountaya/ai: ${list(rendered)}. Change them there, never here: the next render puts the copy back.`]),
     `- **Vendored skills**, third-party and pinned by \`skills-lock.json\`: ${list(vendored)}. Refresh them with \`npx skills update\`; never edit one in place without saying so here.`,
     ...(standaloneRepo ? [] : [`- **Linked skills**, owned by a sibling repository: ${list(linked)}.`]),
     "",
@@ -894,27 +1057,48 @@ function sharedHead(repo, relative, begin, lines) {
 const editorconfig = (repo) => sharedHead(repo, ".editorconfig", EDITOR_BEGIN, baseline.editorconfig);
 const gitattributes = (repo) => sharedHead(repo, ".gitattributes", ATTRIBUTES_BEGIN, baseline.gitattributes);
 
+// The checkouts beside a repository, by folder name: read from the folder it sits in, so no list of
+// them is kept here.
+const checkoutsBeside = (repo) =>
+  fs
+    .readdirSync(path.dirname(repo), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== path.basename(repo) && exists(path.join(path.dirname(repo), entry.name, ".git")))
+    .map((entry) => entry.name);
+
+// A relative path in a line of file that leaves the repository for one of checkouts (`../<checkout>/…`).
+// A path that resolves to something of the repository itself is its own, such as an OpenAPI
+// description's `$ref: ../schemas/…` beside a checkout of the same name.
+const CHECKOUT_PATH = /(?<![\w./-])\.\.\/([\w.-]+)[^\s`'"()<>[\]]*/g;
+const checkoutPaths = (repo, file, line, checkouts) =>
+  [...line.matchAll(CHECKOUT_PATH)]
+    .filter(([token, name]) => {
+      if (!checkouts.includes(name)) return false;
+      const resolved = path.resolve(path.dirname(file), token.replace(/[#:].*$/, ""));
+      return !(resolved.startsWith(repo + path.sep) && exists(resolved));
+    })
+    .map(([token]) => token);
+
+// Every file of a standalone repository, its code and documentation as much as its agent setup, is
+// read for what a contributor does not have: Mountaya's own tooling, and the checkouts beside it.
 function checkStandalone(repo) {
   if (exists(path.join(repo, ".agents/manifest.json"))) {
     problem(repo, ".agents/manifest.json must not exist in a standalone repository: its manifest is in ai/workspace/standalone.json");
   }
-  const committed = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".gitignore", ".claude/settings.json", ".mcp.json", ".cursor/mcp.json", ".codex/config.toml"];
-  const walk = (dir) =>
-    exists(dir)
-      ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-          const file = path.join(dir, entry.name);
-          return entry.isDirectory() ? walk(file) : entry.isFile() ? [file] : [];
-        })
-      : [];
-  const files = [...committed.map((name) => path.join(repo, name)).filter(exists), ...walk(path.join(repo, ".agents"))];
-  for (const file of files) {
-    fs.readFileSync(file, "utf8")
-      .split("\n")
-      .forEach((line, index) => {
-        if (INTERNAL_TOOLING.some((pattern) => pattern.test(line))) {
-          problem(repo, `${path.relative(repo, file)}:${index + 1} refers to Mountaya's own tooling, which a contributor to an open-source repository does not have`);
-        }
-      });
+  const checkouts = checkoutsBeside(repo);
+  for (const relative of trackedFiles(repo)) {
+    const file = path.join(repo, relative);
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size > 4 * 1024 * 1024) continue;
+    const text = fs.readFileSync(file, "utf8");
+    if (text.includes("\0")) continue;
+    text.split("\n").forEach((line, index) => {
+      if (INTERNAL_TOOLING.some((pattern) => pattern.test(line))) {
+        problem(repo, `${relative}:${index + 1} refers to Mountaya's own tooling, which a contributor to an open-source repository does not have`);
+      }
+      for (const token of checkoutPaths(repo, file, line, checkouts)) {
+        problem(repo, `${relative}:${index + 1} names ${token}, a checkout beside this repository, which a contributor to an open-source repository does not have`);
+      }
+    });
   }
 }
 
@@ -5262,8 +5446,9 @@ function apply(repo) {
     publicSettings(repo, manifest);
     for (const relative of [".mcp.json", ".cursor/mcp.json", ".codex/config.toml"]) remove(repo, relative);
     for (const relative of [".cursor", ".codex"]) removeEmptyDir(repo, relative);
+    conventions(repo, manifest);
     links(repo);
-    checkRulesAndSkills(repo);
+    checkRulesAndSkills(repo, manifest);
     agentsFile(repo, manifest, list);
     claudeFile(repo);
     contributingFile(repo, manifest, list);
@@ -5271,7 +5456,7 @@ function apply(repo) {
     gitignore(repo);
     editorconfig(repo);
     gitattributes(repo);
-    checkPaths(repo);
+    checkPaths(repo, manifest);
     checkToolchain(repo, manifest);
     checkStandalone(repo);
     checkScripts(repo, manifest, { standalone: true });
@@ -5306,8 +5491,9 @@ function apply(repo) {
   sharedFiles(repo, manifest);
   commonScripts(repo, manifest);
   linkedSkills(repo, manifest);
+  conventions(repo, manifest);
   links(repo);
-  checkRulesAndSkills(repo);
+  checkRulesAndSkills(repo, manifest);
   agentsFile(repo, manifest, list);
   claudeFile(repo);
   contributingFile(repo, manifest, list);
@@ -5315,7 +5501,7 @@ function apply(repo) {
   gitignore(repo);
   editorconfig(repo);
   gitattributes(repo);
-  checkPaths(repo);
+  checkPaths(repo, manifest);
   checkToolchain(repo, manifest);
   checkForge(repo);
   checkScripts(repo, manifest);
@@ -5351,6 +5537,7 @@ for (const repo of targets()) {
   }
 }
 
+for (const entry of warnings) console.error(`warning: ${entry}`);
 for (const entry of problems) console.error(`error: ${entry}`);
 for (const file of drift) console.error(`drift: ${file}`);
 if (drift.length > 0) console.error("\nRun `node ../ai/scripts/apply.mjs` in the repository (or `--all` from here) and commit the result.");

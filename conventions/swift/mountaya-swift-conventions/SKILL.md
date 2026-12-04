@@ -1,5 +1,5 @@
 ---
-name: swift-conventions
+name: mountaya-swift-conventions
 description: >-
   The Swift conventions every Mountaya Swift repository shares: the API Design Guidelines as
   Mountaya applies them, Sendable and actor discipline under strict concurrency, no force-unwrap
